@@ -20,8 +20,6 @@ interface UpdateModalProps {
   isChecking: boolean;
   updateResult: UpdateCheckResult | null;
   checkError: string | null;
-  autoCheckOnStartup: boolean;
-  onToggleAutoCheckOnStartup: (enabled: boolean) => void;
   onCheckAgain: () => void;
   onClose: () => void;
 }
@@ -42,8 +40,6 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
   isChecking,
   updateResult,
   checkError,
-  autoCheckOnStartup,
-  onToggleAutoCheckOnStartup,
   onCheckAgain,
   onClose,
 }) => {
@@ -194,15 +190,6 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
               </div>
             </div>
           )}
-
-          <label className="update-modal-checkbox">
-            <input
-              type="checkbox"
-              checked={autoCheckOnStartup}
-              onChange={(event) => onToggleAutoCheckOnStartup(event.target.checked)}
-            />
-            <span>{t('menu:updateModal.autoCheckLabel')}</span>
-          </label>
 
           <div className="modal-footer">
             <button type="button" className="btn-secondary" onClick={onClose}>

@@ -184,10 +184,10 @@ export function useProject({
     if (workspaceOperationBusy()) return;
     setTabs(tabsRef.current.map(tab => tab.id === id ? { ...tab, preview: false } : tab));
   }, [setTabs]);
-  const resetTabs = useCallback((path: string | null, content: string, tabEngine: EngineType) => {
+  const resetTabs = useCallback((path: string | null, content: string, tabEngine: EngineType, pinned = false) => {
     fileRequestRef.current++;
     const id = path ? `source:${path}` : `source:scratchpad:${++scratchpadSequenceRef.current}`;
-    setTabs([{ id, path, name: path?.split(/[/\\]/).pop() || `Untitled.${tabEngine === 'typst' ? 'typ' : 'tex'}`, kind: 'source', pinned: false, preview: false, content, savedContent: content }]);
+    setTabs([{ id, path, name: path?.split(/[/\\]/).pop() || `Untitled.${tabEngine === 'typst' ? 'typ' : 'tex'}`, kind: 'source', pinned, preview: false, content, savedContent: content }]);
     if (!documentRevisionsRef.current.has(id)) documentRevisionsRef.current.set(id, 0);
     activeTabRef.current = id;
     activeSourceTabRef.current = id;
@@ -195,7 +195,15 @@ export function useProject({
   }, [setTabs]);
   const closeTabs = useCallback(async (all = false, id = activeTabRef.current, others = false) => {
     if (workspaceOperationBusy()) return;
-    const closing = tabsRef.current.filter(tab => all ? !tab.pinned : others ? tab.id !== id && !tab.pinned : tab.id === id);
+    const isProtectedExampleTab = (tab: WorkspaceTab) =>
+      !projectRootRef.current && tab.kind === 'source' && tab.path === null;
+    const closing = tabsRef.current.filter((tab) =>
+      all
+        ? !tab.pinned && !isProtectedExampleTab(tab)
+        : others
+          ? tab.id !== id && !tab.pinned && !isProtectedExampleTab(tab)
+          : tab.id === id,
+    );
     if (closing.some(tabIsDirty)) {
       const confirmed = await ask(i18n.t('editor:project.discardTabsMessage'), {
         title: i18n.t('editor:project.unsavedChangesTitle'),
@@ -301,7 +309,7 @@ export function useProject({
       sourceCodeRef.current = nextSource;
       setSourceCodeState(nextSource);
       if (tabsRef.current.length > 0) {
-        resetTabs(null, nextSource, currentEngine);
+        resetTabs(null, nextSource, currentEngine, tabsRef.current[0]?.pinned ?? true);
       }
     };
 
@@ -790,7 +798,7 @@ export function useProject({
     setEngine(chosenEngine);
     const starter = chosenEngine === 'typst' ? getDefaultTypstSource(i18n.language) : getDefaultLatexSource(i18n.language);
     setSourceCodeState(starter);
-    resetTabs(null, starter, chosenEngine);
+    resetTabs(null, starter, chosenEngine, true);
     onEnterEditorMode?.();
 
   }, [clearCompilationAndDiagnostics, onEnterEditorMode, resetTabs]);
@@ -804,9 +812,10 @@ export function useProject({
     if (!projectRoot) {
       if (isDefaultLatexSource(sourceCode) || isDefaultTypstSource(sourceCode)) {
         const nextSource = newEngine === 'typst' ? getDefaultTypstSource(i18n.language) : getDefaultLatexSource(i18n.language);
+        const preservePinned = tabsRef.current.find(t => t.id === activeTabRef.current)?.pinned ?? true;
         setSourceCodeState(nextSource);
         setTemplateAssets(newEngine === 'typst' ? 'starter-typst' : 'starter-latex');
-        resetTabs(null, nextSource, newEngine);
+        resetTabs(null, nextSource, newEngine, preservePinned);
 
         return;
       }

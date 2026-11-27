@@ -16,6 +16,23 @@ html, body, #root {
   user-select: text;
 }
 
+.monaco-editor .cursors-layer.cursor-smooth,
+.monaco-editor .cursors-layer.cursor-phase {
+  animation: none;
+}
+
+.monaco-editor .cursors-layer.cursor-smooth > .cursor {
+  animation: monaco-cursor-smooth 0.5s ease-in-out 0s infinite alternate;
+}
+
+.monaco-editor .cursors-layer.cursor-phase > .cursor {
+  animation: monaco-cursor-phase 0.5s ease-in-out 0s infinite alternate;
+}
+
+.monaco-editor .cursors-layer.cursor-expand > .cursor {
+  animation: monaco-cursor-expand 0.5s ease-in-out 0s infinite alternate;
+}
+
 .monaco-inverse-search-highlight {
   background-color: color-mix(in srgb, var(--accent-primary) 22%, transparent);
   animation: inverseSearchPulse 1.2s ease-out forwards;
@@ -2493,22 +2510,6 @@ html, body, #root {
   line-height: 1.5;
   white-space: pre-wrap;
   word-break: break-word;
-}
-
-.update-modal-checkbox {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 12px;
-  color: var(--text-secondary);
-  cursor: pointer;
-  -webkit-user-select: none;
-  user-select: none;
-}
-
-.update-modal-checkbox input[type='checkbox'] {
-  accent-color: var(--accent-primary);
-  cursor: pointer;
 }
 
 .update-modal-card .modal-footer button {

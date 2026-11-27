@@ -56,6 +56,23 @@
     "fitPdfWidth": "Fit PDF to Width",
     "resetPdfZoom": "Reset PDF Zoom",
     "toggleWordWrap": "Toggle Word Wrap",
+    "cursorBlinking": "Cursor Blinking",
+    "cursorBlinkingOptions": {
+      "blink": "Blink",
+      "smooth": "Smooth",
+      "phase": "Phase",
+      "expand": "Expand",
+      "solid": "Solid"
+    },
+    "cursorStyle": "Cursor Style",
+    "cursorStyleOptions": {
+      "line": "Line",
+      "block": "Block",
+      "underline": "Underline",
+      "line-thin": "Thin Line",
+      "block-outline": "Block Outline",
+      "underline-thin": "Thin Underline"
+    },
     "commandPalette": "Command Palette..."
   },
   "tools": {
@@ -95,8 +112,7 @@
   "help": {
     "latexDocs": "LaTeX Documentation",
     "typstDocs": "Typst Documentation",
-    "checkUpdates": "Check for Updates...",
-    "autoCheckUpdates": "Check for Updates on Startup"
+    "checkUpdates": "Check for Updates..."
   },
   "toolbar": {
     "toggleExplorerTooltip": "Toggle File Explorer (Ctrl + B)",
@@ -188,7 +204,6 @@
     "upToDateSubtitle": "ScienceBatch v{{version}} matches the latest stable release ({{tag}}).",
     "readyTitle": "Ready to check for updates",
     "readySubtitle": "Check GitHub Releases manually whenever you want to verify if a newer version is available.",
-    "autoCheckLabel": "Check for updates automatically on startup",
     "checkingButton": "Checking...",
     "checkAgainButton": "Check Again",
     "downloadRelease": "Download Release"

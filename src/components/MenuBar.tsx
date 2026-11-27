@@ -40,10 +40,20 @@ import {
   Terminal,
   RefreshCw,
   Globe,
+  TextCursor,
+  Sparkles,
 } from 'lucide-react';
 import { useTheme, THEME_OPTIONS } from '../themes/ThemeContext';
 import { normalizeLanguage, setAppLanguage, type SupportedLanguage } from '../i18n';
 import { RecentProject } from '../types';
+import {
+  CURSOR_BLINKING_STYLES,
+  CURSOR_STYLES,
+  DEFAULT_CURSOR_BLINKING,
+  DEFAULT_CURSOR_STYLE,
+  type CursorBlinkingStyle,
+  type CursorStyle,
+} from '../types/editor';
 
 export type EditorMenuAction = 'cut' | 'copy' | 'paste' | 'comment' | 'commandPalette';
 
@@ -77,6 +87,10 @@ interface MenuBarProps {
   onFitWidth?: () => void;
   wordWrap?: boolean;
   onToggleWordWrap?: () => void;
+  cursorBlinking?: CursorBlinkingStyle;
+  onChangeCursorBlinking?: (blinking: CursorBlinkingStyle) => void;
+  cursorStyle?: CursorStyle;
+  onChangeCursorStyle?: (style: CursorStyle) => void;
   recentProjects: RecentProject[];
   onOpenRecentProject: (path: string) => void;
   hasOpenProject: boolean;
@@ -88,8 +102,6 @@ interface MenuBarProps {
   onFindReplace?: () => void;
   onEditorAction?: (action: EditorMenuAction) => void;
   onCheckForUpdates?: () => void;
-  autoCheckUpdates?: boolean;
-  onToggleAutoCheckUpdates?: () => void;
   isCheckingForUpdates?: boolean;
 }
 
@@ -126,6 +138,10 @@ export const MenuBar: React.FC<MenuBarProps> = ({
   onFitWidth,
   wordWrap = true,
   onToggleWordWrap,
+  cursorBlinking = DEFAULT_CURSOR_BLINKING,
+  onChangeCursorBlinking,
+  cursorStyle = DEFAULT_CURSOR_STYLE,
+  onChangeCursorStyle,
   recentProjects,
   onOpenRecentProject,
   hasOpenProject,
@@ -137,8 +153,6 @@ export const MenuBar: React.FC<MenuBarProps> = ({
   onFindReplace,
   onEditorAction,
   onCheckForUpdates,
-  autoCheckUpdates = false,
-  onToggleAutoCheckUpdates,
   isCheckingForUpdates = false,
 }) => {
   const { t, i18n } = useTranslation(['menu', 'common']);
@@ -150,6 +164,8 @@ export const MenuBar: React.FC<MenuBarProps> = ({
   const [activeMenu, setActiveMenu] = useState<string | null>(null);
   const [showRecentSubmenu, setShowRecentSubmenu] = useState<boolean>(false);
   const [showExportSubmenu, setShowExportSubmenu] = useState<boolean>(false);
+  const [showCursorBlinkingSubmenu, setShowCursorBlinkingSubmenu] = useState<boolean>(false);
+  const [showCursorStyleSubmenu, setShowCursorStyleSubmenu] = useState<boolean>(false);
   const menuBarRef = useRef<HTMLDivElement>(null);
 
   // Close menus on click outside or Escape
@@ -159,6 +175,8 @@ export const MenuBar: React.FC<MenuBarProps> = ({
         setActiveMenu(null);
         setShowRecentSubmenu(false);
         setShowExportSubmenu(false);
+        setShowCursorBlinkingSubmenu(false);
+        setShowCursorStyleSubmenu(false);
       }
     };
     const handleEscape = (e: KeyboardEvent) => {
@@ -167,6 +185,8 @@ export const MenuBar: React.FC<MenuBarProps> = ({
         setActiveMenu(null);
         setShowRecentSubmenu(false);
         setShowExportSubmenu(false);
+        setShowCursorBlinkingSubmenu(false);
+        setShowCursorStyleSubmenu(false);
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
@@ -188,12 +208,16 @@ export const MenuBar: React.FC<MenuBarProps> = ({
       setActiveMenu(nextMenu);
       setShowRecentSubmenu(false);
       setShowExportSubmenu(false);
+      setShowCursorBlinkingSubmenu(false);
+      setShowCursorStyleSubmenu(false);
     } else if (e.key === 'ArrowLeft' && currentIndex >= 0) {
       e.preventDefault();
       const prevMenu = MENU_ORDER[(currentIndex - 1 + MENU_ORDER.length) % MENU_ORDER.length];
       setActiveMenu(prevMenu);
       setShowRecentSubmenu(false);
       setShowExportSubmenu(false);
+      setShowCursorBlinkingSubmenu(false);
+      setShowCursorStyleSubmenu(false);
     } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       const dropdown = menuBarRef.current?.querySelector<HTMLElement>('.menu-dropdown');
       if (!dropdown) return;
@@ -214,6 +238,8 @@ export const MenuBar: React.FC<MenuBarProps> = ({
     setActiveMenu((prev) => (prev === name ? null : name));
     setShowRecentSubmenu(false);
     setShowExportSubmenu(false);
+    setShowCursorBlinkingSubmenu(false);
+    setShowCursorStyleSubmenu(false);
   };
 
   const handleMenuHover = (name: string) => {
@@ -221,6 +247,8 @@ export const MenuBar: React.FC<MenuBarProps> = ({
       setActiveMenu(name);
       setShowRecentSubmenu(false);
       setShowExportSubmenu(false);
+      setShowCursorBlinkingSubmenu(false);
+      setShowCursorStyleSubmenu(false);
     }
   };
 
@@ -228,6 +256,8 @@ export const MenuBar: React.FC<MenuBarProps> = ({
     setActiveMenu(null);
     setShowRecentSubmenu(false);
     setShowExportSubmenu(false);
+    setShowCursorBlinkingSubmenu(false);
+    setShowCursorStyleSubmenu(false);
   };
 
   const openExternalUrl = async (url: string) => {
@@ -833,6 +863,110 @@ export const MenuBar: React.FC<MenuBarProps> = ({
               {wordWrap && <Check size={14} className="menu-check-icon" />}
             </button>
 
+            {/* Cursor Blinking Submenu */}
+            <div
+              className="menu-submenu-wrapper"
+              onMouseEnter={() => {
+                setShowCursorBlinkingSubmenu(true);
+                setShowCursorStyleSubmenu(false);
+              }}
+              onMouseLeave={() => setShowCursorBlinkingSubmenu(false)}
+            >
+              <button
+                type="button"
+                className={`menu-dropdown-item menu-dropdown-submenu-parent${showCursorBlinkingSubmenu ? ' is-submenu-open' : ''}`}
+                aria-haspopup="menu"
+                aria-expanded={showCursorBlinkingSubmenu}
+                onClick={() => {
+                  setShowCursorStyleSubmenu(false);
+                  setShowCursorBlinkingSubmenu((prev) => !prev);
+                }}
+                onKeyDown={(e) => handleSubmenuParentKeyDown(e, showCursorBlinkingSubmenu, setShowCursorBlinkingSubmenu)}
+              >
+                <div className="menu-item-left">
+                  <span className="menu-item-icon" aria-hidden="true">
+                    <Sparkles size={14} />
+                  </span>
+                  <span>{t('menu:view.cursorBlinking')}</span>
+                </div>
+                <ChevronRight size={13} />
+              </button>
+
+              {showCursorBlinkingSubmenu && (
+                <div
+                  className="menu-submenu"
+                  role="menu"
+                  onKeyDown={(e) => handleSubmenuKeyDown(e, setShowCursorBlinkingSubmenu)}
+                >
+                  {CURSOR_BLINKING_STYLES.map((option) => (
+                    <button
+                      type="button"
+                      key={option}
+                      className={`menu-dropdown-item ${cursorBlinking === option ? 'menu-dropdown-item-checked' : ''}`}
+                      onClick={() => { onChangeCursorBlinking?.(option); closeMenu(); }}
+                    >
+                      <div className="menu-item-left">
+                        <span>{t(`menu:view.cursorBlinkingOptions.${option}`)}</span>
+                      </div>
+                      {cursorBlinking === option && <Check size={14} className="menu-check-icon" />}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Cursor Style Submenu */}
+            <div
+              className="menu-submenu-wrapper"
+              onMouseEnter={() => {
+                setShowCursorStyleSubmenu(true);
+                setShowCursorBlinkingSubmenu(false);
+              }}
+              onMouseLeave={() => setShowCursorStyleSubmenu(false)}
+            >
+              <button
+                type="button"
+                className={`menu-dropdown-item menu-dropdown-submenu-parent${showCursorStyleSubmenu ? ' is-submenu-open' : ''}`}
+                aria-haspopup="menu"
+                aria-expanded={showCursorStyleSubmenu}
+                onClick={() => {
+                  setShowCursorBlinkingSubmenu(false);
+                  setShowCursorStyleSubmenu((prev) => !prev);
+                }}
+                onKeyDown={(e) => handleSubmenuParentKeyDown(e, showCursorStyleSubmenu, setShowCursorStyleSubmenu)}
+              >
+                <div className="menu-item-left">
+                  <span className="menu-item-icon" aria-hidden="true">
+                    <TextCursor size={14} />
+                  </span>
+                  <span>{t('menu:view.cursorStyle')}</span>
+                </div>
+                <ChevronRight size={13} />
+              </button>
+
+              {showCursorStyleSubmenu && (
+                <div
+                  className="menu-submenu"
+                  role="menu"
+                  onKeyDown={(e) => handleSubmenuKeyDown(e, setShowCursorStyleSubmenu)}
+                >
+                  {CURSOR_STYLES.map((option) => (
+                    <button
+                      type="button"
+                      key={option}
+                      className={`menu-dropdown-item ${cursorStyle === option ? 'menu-dropdown-item-checked' : ''}`}
+                      onClick={() => { onChangeCursorStyle?.(option); closeMenu(); }}
+                    >
+                      <div className="menu-item-left">
+                        <span>{t(`menu:view.cursorStyleOptions.${option}`)}</span>
+                      </div>
+                      {cursorStyle === option && <Check size={14} className="menu-check-icon" />}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
             <button
               type="button"
               className="menu-dropdown-item"
@@ -1097,18 +1231,6 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                 </span>
                 <span>{t('menu:help.checkUpdates')}</span>
               </div>
-            </button>
-            <button
-              type="button"
-              className={`menu-dropdown-item ${autoCheckUpdates ? 'menu-dropdown-item-checked' : ''}`}
-              disabled={!onToggleAutoCheckUpdates}
-              onClick={() => { onToggleAutoCheckUpdates?.(); closeMenu(); }}
-            >
-              <div className="menu-item-left">
-                <span className="menu-item-icon" aria-hidden="true" />
-                <span>{t('menu:help.autoCheckUpdates')}</span>
-              </div>
-              {autoCheckUpdates && <Check size={14} className="menu-check-icon" />}
             </button>
             <div className="menu-divider" />
             <div className="menu-dropdown-item menu-item-disabled">

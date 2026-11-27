@@ -23,6 +23,15 @@ import { useGitOperation } from './hooks/useGitOperation';
 import { useWorkspaceAutomation } from './hooks/useWorkspaceAutomation';
 import { useTheme } from './themes/ThemeContext';
 import { ViewMode } from './types';
+import {
+  CURSOR_BLINKING_STORAGE_KEY,
+  CURSOR_PREFERENCES_CHANGED_EVENT,
+  CURSOR_STYLE_STORAGE_KEY,
+  readStoredCursorBlinking,
+  readStoredCursorStyle,
+  type CursorBlinkingStyle,
+  type CursorStyle,
+} from './types/editor';
 import { tabIsDirty, type WorkspaceTab } from './types/workspace';
 import type { ProjectResourceSnapshot } from './types/projectResources';
 import type { ProjectResourceOperation } from './types/projectResources';
@@ -82,6 +91,8 @@ export const App: React.FC = () => {
     const saved = localStorage.getItem('sciencebatch:editor-word-wrap');
     return saved === null ? true : saved === 'true';
   });
+  const [cursorBlinking, setCursorBlinking] = useState<CursorBlinkingStyle>(readStoredCursorBlinking);
+  const [cursorStyle, setCursorStyle] = useState<CursorStyle>(readStoredCursorStyle);
 
   const handleToggleWordWrap = useCallback(() => {
     setWordWrap((prev) => {
@@ -90,6 +101,26 @@ export const App: React.FC = () => {
       window.dispatchEvent(new CustomEvent('sciencebatch:word-wrap-changed', { detail: { wordWrap: next } }));
       return next;
     });
+  }, []);
+
+  const handleChangeCursorBlinking = useCallback((next: CursorBlinkingStyle) => {
+    setCursorBlinking(next);
+    try {
+      localStorage.setItem(CURSOR_BLINKING_STORAGE_KEY, next);
+    } catch {
+      // Ignore storage errors in restricted environments.
+    }
+    window.dispatchEvent(new CustomEvent(CURSOR_PREFERENCES_CHANGED_EVENT, { detail: { cursorBlinking: next } }));
+  }, []);
+
+  const handleChangeCursorStyle = useCallback((next: CursorStyle) => {
+    setCursorStyle(next);
+    try {
+      localStorage.setItem(CURSOR_STYLE_STORAGE_KEY, next);
+    } catch {
+      // Ignore storage errors in restricted environments.
+    }
+    window.dispatchEvent(new CustomEvent(CURSOR_PREFERENCES_CHANGED_EVENT, { detail: { cursorStyle: next } }));
   }, []);
 
   // Diagnostics & Inverse Search Line Navigation
@@ -902,6 +933,10 @@ export const App: React.FC = () => {
         onFitWidth={compiler.handleFitWidth}
         wordWrap={wordWrap}
         onToggleWordWrap={handleToggleWordWrap}
+        cursorBlinking={cursorBlinking}
+        onChangeCursorBlinking={handleChangeCursorBlinking}
+        cursorStyle={cursorStyle}
+        onChangeCursorStyle={handleChangeCursorStyle}
         recentProjects={recentProjects}
         onOpenRecentProject={(path) => openProjectFolder(path)}
         hasOpenProject={viewMode === 'editor'}
@@ -915,8 +950,6 @@ export const App: React.FC = () => {
           window.dispatchEvent(new CustomEvent('sciencebatch:editor-action', { detail: { action } }));
         }}
         onCheckForUpdates={() => { void updateNotifier.checkForUpdates({ silent: false }); }}
-        autoCheckUpdates={updateNotifier.autoCheckOnStartup}
-        onToggleAutoCheckUpdates={() => updateNotifier.setAutoCheckOnStartup(!updateNotifier.autoCheckOnStartup)}
         isCheckingForUpdates={updateNotifier.isChecking}
       />
 
@@ -1068,6 +1101,8 @@ export const App: React.FC = () => {
                 onWritingBridgeChange={handleWritingBridgeChange}
                 onAutomationBridgeChange={handleAutomationEditorBridgeChange}
                 getDocumentRevision={project.getDocumentRevision}
+                cursorBlinking={cursorBlinking}
+                cursorStyle={cursorStyle}
               />
             </Panel>
 
@@ -1135,8 +1170,6 @@ export const App: React.FC = () => {
         isChecking={updateNotifier.isChecking}
         updateResult={updateNotifier.updateResult}
         checkError={updateNotifier.checkError}
-        autoCheckOnStartup={updateNotifier.autoCheckOnStartup}
-        onToggleAutoCheckOnStartup={updateNotifier.setAutoCheckOnStartup}
         onCheckAgain={() => { void updateNotifier.checkForUpdates({ silent: false }); }}
         onClose={updateNotifier.closeModal}
       />

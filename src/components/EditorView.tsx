@@ -1,4 +1,4 @@
-import React, { useRef, useEffect, useLayoutEffect, useCallback, useState } from 'react';
+import React, { useRef, useEffect, useLayoutEffect, useCallback, useState, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import '../editor/monacoSetup';
 import Editor, { OnMount, BeforeMount } from '@monaco-editor/react';
@@ -14,7 +14,18 @@ import { registerTypstCompletion } from '../editor/typstCompletion';
 import { registerBibtexLanguage } from '../editor/bibtexLanguage';
 import { useTheme, registerMonacoCustomThemes } from '../themes/ThemeContext';
 import { DiagnosticItem } from '../types';
+import {
+  CURSOR_PREFERENCES_CHANGED_EVENT,
+  isCursorBlinkingStyle,
+  isCursorStyle,
+  readStoredCursorBlinking,
+  readStoredCursorStyle,
+  type CursorBlinkingStyle,
+  type CursorStyle,
+} from '../types/editor';
 import type { WritingEditorBridge, WritingEditorState, WritingLanguage } from '../types/writing';
+
+export type { CursorBlinkingStyle, CursorStyle };
 import type { AutomationEditorBridge } from '../types/automation';
 import { createWritingEditorBridge } from '../editor/writingBridge';
 import { createWorkspaceAutomationBridge } from '../editor/workspaceAutomationBridge';
@@ -94,6 +105,8 @@ interface EditorViewProps {
   onCursorLineChange?: (line: number) => void;
   getDocumentRevision?: (documentId: string) => number;
   wordWrap?: boolean;
+  cursorBlinking?: CursorBlinkingStyle;
+  cursorStyle?: CursorStyle;
 }
 
 export const EditorView: React.FC<EditorViewProps> = ({
@@ -116,6 +129,8 @@ export const EditorView: React.FC<EditorViewProps> = ({
   onCursorLineChange,
   getDocumentRevision,
   wordWrap,
+  cursorBlinking,
+  cursorStyle,
 }) => {
   const { monacoTheme } = useTheme();
   const { i18n: reactI18n } = useTranslation('writing');
@@ -210,6 +225,8 @@ export const EditorView: React.FC<EditorViewProps> = ({
     const saved = localStorage.getItem('sciencebatch:editor-word-wrap');
     return saved === null ? true : saved === 'true';
   });
+  const [storedCursorBlinking, setStoredCursorBlinking] = useState<CursorBlinkingStyle>(readStoredCursorBlinking);
+  const [storedCursorStyle, setStoredCursorStyle] = useState<CursorStyle>(readStoredCursorStyle);
 
   useEffect(() => {
     const handleWordWrapChanged = (e: Event) => {
@@ -222,17 +239,41 @@ export const EditorView: React.FC<EditorViewProps> = ({
     return () => window.removeEventListener('sciencebatch:word-wrap-changed', handleWordWrapChanged);
   }, []);
 
+  useEffect(() => {
+    const handleCursorPreferencesChanged = (e: Event) => {
+      const detail = (e as CustomEvent<{ cursorBlinking?: unknown; cursorStyle?: unknown }>).detail;
+      if (isCursorBlinkingStyle(detail?.cursorBlinking)) {
+        setStoredCursorBlinking(detail.cursorBlinking);
+      }
+      if (isCursorStyle(detail?.cursorStyle)) {
+        setStoredCursorStyle(detail.cursorStyle);
+      }
+    };
+    window.addEventListener(CURSOR_PREFERENCES_CHANGED_EVENT, handleCursorPreferencesChanged);
+    return () => window.removeEventListener(CURSOR_PREFERENCES_CHANGED_EVENT, handleCursorPreferencesChanged);
+  }, []);
+
+  const isLargeDocument = value.length > LARGE_DOCUMENT_INTERACTIVE_LIMIT;
   const effectiveWordWrap = wordWrap ?? storedWordWrap;
   const resolvedWordWrapOption: 'on' | 'off' =
-    value.length > LARGE_DOCUMENT_INTERACTIVE_LIMIT
+    isLargeDocument
       ? 'off'
       : effectiveWordWrap
         ? 'on'
         : 'off';
+  const effectiveCursorBlinking = cursorBlinking ?? storedCursorBlinking;
+  const effectiveCursorStyle = cursorStyle ?? storedCursorStyle;
 
   useEffect(() => {
     editorRef.current?.updateOptions({ wordWrap: resolvedWordWrapOption });
   }, [resolvedWordWrapOption]);
+
+  useEffect(() => {
+    editorRef.current?.updateOptions({
+      cursorBlinking: effectiveCursorBlinking,
+      cursorStyle: effectiveCursorStyle,
+    });
+  }, [effectiveCursorBlinking, effectiveCursorStyle]);
 
   const updateFontSize = useCallback((updater: (prev: number) => number) => {
     setFontSize((prev: number) => {
@@ -870,6 +911,74 @@ export const EditorView: React.FC<EditorViewProps> = ({
     };
   }, [updateFontSize]);
 
+  const editorOptions = useMemo<monacoType.editor.IStandaloneEditorConstructionOptions>(
+    () => ({
+      readOnly,
+      fontSize,
+      mouseWheelZoom: false,
+      fontFamily: "'JetBrains Mono', 'Fira Code', 'Cascadia Code', Consolas, monospace",
+      fontLigatures: true,
+      fixedOverflowWidgets: true,
+      useShadowDOM: false,
+      links: true,
+      hover: {
+        enabled: true,
+        delay: 300,
+        sticky: true,
+      },
+      minimap: {
+        enabled: !isLargeDocument,
+        side: 'right',
+        maxColumn: 80,
+      },
+      lineNumbers: 'on',
+      roundedSelection: false,
+      scrollBeyondLastLine: false,
+      automaticLayout: true,
+      tabSize: 2,
+      insertSpaces: true,
+      // A single multi-megabyte visual line is expensive to wrap and lay
+      // out. Keep normal documents wrapped while large sources stay usable.
+      wordWrap: resolvedWordWrapOption,
+      largeFileOptimizations: true,
+      maxTokenizationLineLength: 20000,
+      stopRenderingLineAfter: 10000,
+      bracketPairColorization: {
+        enabled: true,
+      },
+      wordBasedSuggestions: 'off',
+      quickSuggestions: !isLargeDocument,
+      suggestOnTriggerCharacters: !isLargeDocument,
+      // Monaco's WordHighlighter can reject pending work when its model is replaced.
+      occurrencesHighlight: 'off',
+      snippetSuggestions: 'inline',
+      acceptSuggestionOnEnter: 'on',
+      tabCompletion: 'on',
+      suggest: {
+        showKeywords: true,
+        showSnippets: true,
+        showFunctions: true,
+        showReferences: true,
+        showWords: false,
+        preview: true,
+        filterGraceful: true,
+        localityBonus: true,
+        shareSuggestSelections: true,
+        showStatusBar: true,
+      },
+      smoothScrolling: true,
+      cursorBlinking: effectiveCursorBlinking,
+      cursorStyle: effectiveCursorStyle,
+      renderLineHighlight: 'all',
+      overviewRulerBorder: false,
+      glyphMargin: true,
+      lightbulb: {
+        enabled: 'on' as any,
+      },
+    }),
+    [readOnly, fontSize, isLargeDocument, resolvedWordWrapOption, effectiveCursorBlinking, effectiveCursorStyle],
+  );
+
   return (
     <div ref={editorContainerRef} className="editor-container">
       <Editor
@@ -883,69 +992,7 @@ export const EditorView: React.FC<EditorViewProps> = ({
         onChange={handleEditorChange}
         beforeMount={handleEditorBeforeMount}
         onMount={handleEditorDidMount}
-        options={{
-          readOnly,
-          fontSize: fontSize,
-          mouseWheelZoom: false,
-          fontFamily: "'JetBrains Mono', 'Fira Code', 'Cascadia Code', Consolas, monospace",
-          fontLigatures: true,
-          fixedOverflowWidgets: true,
-          useShadowDOM: false,
-          links: true,
-          hover: {
-            enabled: true,
-            delay: 300,
-            sticky: true,
-          },
-          minimap: {
-            enabled: value.length <= LARGE_DOCUMENT_INTERACTIVE_LIMIT,
-            side: 'right',
-            maxColumn: 80,
-          },
-          lineNumbers: 'on',
-          roundedSelection: false,
-          scrollBeyondLastLine: false,
-          automaticLayout: true,
-          tabSize: 2,
-          insertSpaces: true,
-          // A single multi-megabyte visual line is expensive to wrap and lay
-          // out. Keep normal documents wrapped while large sources stay usable.
-          wordWrap: resolvedWordWrapOption,
-          largeFileOptimizations: true,
-          maxTokenizationLineLength: 20000,
-          stopRenderingLineAfter: 10000,
-          bracketPairColorization: {
-            enabled: true,
-          },
-          wordBasedSuggestions: 'off',
-          quickSuggestions: value.length <= LARGE_DOCUMENT_INTERACTIVE_LIMIT,
-          suggestOnTriggerCharacters: value.length <= LARGE_DOCUMENT_INTERACTIVE_LIMIT,
-          // Monaco's WordHighlighter can reject pending work when its model is replaced.
-          occurrencesHighlight: 'off',
-          snippetSuggestions: 'inline',
-          acceptSuggestionOnEnter: 'on',
-          tabCompletion: 'on',
-          suggest: {
-            showKeywords: true,
-            showSnippets: true,
-            showFunctions: true,
-            showReferences: true,
-            showWords: false,
-            preview: true,
-            filterGraceful: true,
-            localityBonus: true,
-            shareSuggestSelections: true,
-            showStatusBar: true,
-          },
-          smoothScrolling: true,
-          cursorBlinking: 'smooth',
-          renderLineHighlight: 'all',
-          overviewRulerBorder: false,
-          glyphMargin: true,
-          lightbulb: {
-            enabled: 'on' as any,
-          },
-        }}
+        options={editorOptions}
       />
     </div>
   );
