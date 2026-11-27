@@ -94,6 +94,7 @@ pub fn run() {
             commands::files::validate_recent_paths,
             commands::files::open_external_url,
             commands::files::reset_webview_zoom,
+            commands::fonts::list_system_fonts,
             commands::updates::check_for_updates,
             commands::export::import_project_from_zip,
             commands::export::export_project_to_zip,

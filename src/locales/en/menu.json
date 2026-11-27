@@ -73,6 +73,7 @@
       "block-outline": "Block Outline",
       "underline-thin": "Thin Underline"
     },
+    "editorSettings": "Editor Text & Appearance...",
     "commandPalette": "Command Palette..."
   },
   "tools": {
@@ -226,5 +227,46 @@
     "copyImage": "Copy Image",
     "copyLatexSnippet": "Copy LaTeX Snippet",
     "copyTypstSnippet": "Copy Typst Snippet"
+  },
+  "editorSettingsModal": {
+    "title": "Editor Text & Appearance",
+    "closeAria": "Close editor settings dialog",
+    "sections": {
+      "fontAndTypography": "Font & Typography",
+      "livePreview": "Live Preview",
+      "cursor": "Cursor"
+    },
+    "fontFamilyLabel": "Font Family",
+    "bundledDefaultButton": "JetBrains Mono (Default)",
+    "searchFontsPlaceholder": "Search installed system fonts...",
+    "searchFontsAria": "Search system fonts",
+    "monospaceOnly": "Monospace only",
+    "refreshFonts": "Refresh",
+    "refreshFontsAria": "Refresh system fonts",
+    "monoBadge": "Mono",
+    "loadingFonts": "Loading system fonts...",
+    "noSystemFontsHint": "System font enumeration is unavailable in this environment. The bundled JetBrains Mono stack remains active.",
+    "noMatchingFonts": "No installed fonts match your filter.",
+    "fontSizeLabel": "Font Size",
+    "fontSizeValue": "{{size}} px",
+    "lineHeightLabel": "Line Height",
+    "lineHeightAuto": "Auto (Default)",
+    "letterSpacingLabel": "Letter Spacing",
+    "letterSpacingValue": "{{value}} px",
+    "fontWeightLabel": "Font Weight",
+    "fontWeightOptions": {
+      "normal": "Normal (400)",
+      "500": "Medium (500)",
+      "600": "Semi-Bold (600)",
+      "700": "Bold (700)"
+    },
+    "tabSizeLabel": "Tab Size",
+    "tabSizeSpaces": "{{count}} spaces",
+    "fontLigaturesLabel": "Enable Font Ligatures",
+    "wordWrapLabel": "Word Wrap",
+    "cursorBlinkingLabel": "Cursor Blinking",
+    "cursorStyleLabel": "Cursor Style",
+    "previewAriaLabel": "Live typography preview",
+    "resetToDefaults": "Reset to Defaults"
   }
 }

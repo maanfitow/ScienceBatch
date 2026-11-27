@@ -431,7 +431,8 @@
       "customMacroDetail": "Project Macro (Class/Package)",
       "customMacroDocumentation": "Custom command defined in workspace class (.cls) or style (.sty) file.",
       "hoverCommandHeading": "LaTeX Command",
-      "hoverEnvironmentHeading": "LaTeX Environment"
+      "hoverEnvironmentHeading": "LaTeX Environment",
+      "systemFontDetail": "System font"
     },
     "typst": {
       "symbolDocumentation": "Built-in Typst symbol: {{id}}",
@@ -450,7 +451,8 @@
       "heading2Detail": "Second-level subsection heading",
       "heading2Documentation": "Second-level subsection heading with cross-reference label",
       "blockMathDetail": "Display math equation block",
-      "blockMathDocumentation": "Display math equation block with reference label"
+      "blockMathDocumentation": "Display math equation block with reference label",
+      "systemFontDetail": "System font"
     }
   },
   "latexCommands": {

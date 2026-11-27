@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core';
 import { ask } from '@tauri-apps/plugin-dialog';
 import { useTranslation } from 'react-i18next';
-import { AlertCircle, CheckCircle2, ChevronDown, ChevronRight, Download, FileCode2, GitBranch, Image as ImageIcon, Minus, Plus, RotateCw, Search, X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, ChevronDown, ChevronRight, Download, FileCode2, FileDiff, GitBranch, GitBranchPlus, Image as ImageIcon, Minus, Plus, RotateCw, Search, X } from 'lucide-react';
 import { GitBranchListResult, GitBranchSwitchResult, GitStatusResult, GitFileChange } from '../../types/git';
 import { ContextMenu, ContextMenuAction } from '../ContextMenu';
 import { GitWorkflowControls } from './GitWorkflowControls';
@@ -205,9 +205,25 @@ export const GitStatusView: React.FC<GitStatusViewProps> = ({ projectRoot, proje
   };
 
   const fileActions: ContextMenuAction[] = fileMenu ? [
-    { label: isImagePath(fileMenu.change.path) ? t('git:status.openImageTitle') : t('git:status.openDiff'), onSelect: () => openDiff(fileMenu.change.path), disabled: !repositoryRoot || actionsBlocked },
-    ...(!isImagePath(fileMenu.change.path) ? [{ label: t('git:status.openFile'), onSelect: () => { void openOriginal(fileMenu.change.path); }, disabled: !repositoryRoot || actionsBlocked }] : []),
-    { label: fileMenu.group === 'staged' ? t('git:status.unstageChange') : t('git:status.stageChange'), onSelect: () => void runFileAction(fileMenu.group === 'staged' ? 'unstage_git_files' : 'stage_git_files', [fileMenu.change.path]), separatorBefore: true, disabled: !repositoryRoot || actionsBlocked },
+    {
+      label: isImagePath(fileMenu.change.path) ? t('git:status.openImageTitle') : t('git:status.openDiff'),
+      icon: isImagePath(fileMenu.change.path) ? <ImageIcon size={14} /> : <FileDiff size={14} />,
+      onSelect: () => openDiff(fileMenu.change.path),
+      disabled: !repositoryRoot || actionsBlocked,
+    },
+    ...(!isImagePath(fileMenu.change.path) ? [{
+      label: t('git:status.openFile'),
+      icon: <FileCode2 size={14} />,
+      onSelect: () => { void openOriginal(fileMenu.change.path); },
+      disabled: !repositoryRoot || actionsBlocked,
+    }] : []),
+    {
+      label: fileMenu.group === 'staged' ? t('git:status.unstageChange') : t('git:status.stageChange'),
+      icon: fileMenu.group === 'staged' ? <Minus size={14} /> : <Plus size={14} />,
+      onSelect: () => void runFileAction(fileMenu.group === 'staged' ? 'unstage_git_files' : 'stage_git_files', [fileMenu.change.path]),
+      separatorBefore: true,
+      disabled: !repositoryRoot || actionsBlocked,
+    },
   ] : [];
   const currentBranch = branches?.currentBranch || status?.branch || '';
   const branchActions: ContextMenuAction[] = (branches?.branches || []).map(branch => ({
@@ -216,7 +232,7 @@ export const GitStatusView: React.FC<GitStatusViewProps> = ({ projectRoot, proje
     onSelect: () => { if (branch !== currentBranch) void switchBranch(branch); },
     disabled: actionsBlocked || hasUnsavedChanges || branch === currentBranch,
   }));
-  branchActions.push({ label: t('git:status.createBranch'), separatorBefore: true, onSelect: () => { setNewBranch(true); setBranchName(''); }, disabled: actionsBlocked });
+  branchActions.push({ label: t('git:status.createBranch'), icon: <GitBranchPlus size={14} />, separatorBefore: true, onSelect: () => { setNewBranch(true); setBranchName(''); }, disabled: actionsBlocked });
 
   return <div className="git-status-view-container">
     <div className="git-status-view-header">

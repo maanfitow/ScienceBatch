@@ -42,6 +42,7 @@ import {
   Globe,
   TextCursor,
   Sparkles,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { useTheme, THEME_OPTIONS } from '../themes/ThemeContext';
 import { normalizeLanguage, setAppLanguage, type SupportedLanguage } from '../i18n';
@@ -91,6 +92,7 @@ interface MenuBarProps {
   onChangeCursorBlinking?: (blinking: CursorBlinkingStyle) => void;
   cursorStyle?: CursorStyle;
   onChangeCursorStyle?: (style: CursorStyle) => void;
+  onOpenEditorSettings?: () => void;
   recentProjects: RecentProject[];
   onOpenRecentProject: (path: string) => void;
   hasOpenProject: boolean;
@@ -142,6 +144,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
   onChangeCursorBlinking,
   cursorStyle = DEFAULT_CURSOR_STYLE,
   onChangeCursorStyle,
+  onOpenEditorSettings,
   recentProjects,
   onOpenRecentProject,
   hasOpenProject,
@@ -966,6 +969,19 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                 </div>
               )}
             </div>
+
+            <button
+              type="button"
+              className="menu-dropdown-item"
+              onClick={() => { onOpenEditorSettings?.(); closeMenu(); }}
+            >
+              <div className="menu-item-left">
+                <span className="menu-item-icon" aria-hidden="true">
+                  <SlidersHorizontal size={14} />
+                </span>
+                <span>{t('menu:view.editorSettings')}</span>
+              </div>
+            </button>
 
             <button
               type="button"

@@ -316,6 +316,7 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
             actions={[
               {
                 label: t('menu:imageViewerModal.copyImage'),
+                icon: <ImageIcon size={14} />,
                 onSelect: () => {
                   void handleCopyImage();
                 },

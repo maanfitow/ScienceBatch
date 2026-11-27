@@ -1,13 +1,14 @@
 import type { Monaco } from '@monaco-editor/react';
 import type { IDisposable } from 'monaco-editor';
 import { LATEX_COMMANDS, LATEX_ENVIRONMENTS } from './latexData';
-import { 
-  getProjectImages, 
-  getProjectBibFiles, 
-  getProjectClsFiles, 
+import {
+  getProjectImages,
+  getProjectBibFiles,
+  getProjectClsFiles,
   getProjectSubfiles,
   getProjectCustomCommands
 } from './projectContext';
+import { getCachedSystemFonts, loadSystemFonts } from './systemFonts';
 import i18n from '../i18n';
 
 const SPECIAL_COMMAND_KEYS: Record<string, string> = {
@@ -49,6 +50,8 @@ let hoverProviderDisposable: IDisposable | null = null;
 let isLanguageConfigured = false;
 
 export function registerLatexLanguageSupport(monaco: Monaco): void {
+  void loadSystemFonts();
+
   // 1. Language Configuration for LaTeX
   if (!isLanguageConfigured) {
     try {
@@ -297,6 +300,31 @@ export function registerLatexLanguageSupport(monaco: Monaco): void {
         }));
 
         return { suggestions: subSuggestions };
+      }
+
+      // Case G: User is typing font family inside \setmainfont{ / \setsansfont{ / \setmonofont{ / \setmathfont{ / \newfontfamily{...}{
+      const fontMatch = textUntilPosition.match(
+        /\\(?:set(?:main|sans|mono|math)font|newfontfamily(?:\{[^}]*\})?)(?:\[[^\]]*\])?\{([^}]*)$/,
+      );
+      if (fontMatch) {
+        const prefix = fontMatch[1] || '';
+        const fontRange = {
+          startLineNumber: position.lineNumber,
+          endLineNumber: position.lineNumber,
+          startColumn: position.column - prefix.length,
+          endColumn: position.column,
+        };
+        const fontSuggestions = getCachedSystemFonts().map((font, idx) => ({
+          label: font.family,
+          kind: monaco.languages.CompletionItemKind.Value,
+          insertText: font.family,
+          detail: i18n.t('editor:completion.latex.systemFontDetail', { defaultValue: 'System font' }),
+          range: fontRange,
+          sortText: `00_font_${String(idx).padStart(4, '0')}_${font.family}`,
+          filterText: font.family,
+        }));
+
+        return { suggestions: fontSuggestions };
       }
 
       const lowerPrefix = cmdPrefix.toLowerCase();

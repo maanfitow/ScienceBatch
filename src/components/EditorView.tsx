@@ -16,16 +16,35 @@ import { useTheme, registerMonacoCustomThemes } from '../themes/ThemeContext';
 import { DiagnosticItem } from '../types';
 import {
   CURSOR_PREFERENCES_CHANGED_EVENT,
+  DEFAULT_FONT_SIZE,
+  EDITOR_PREFERENCES_CHANGED_EVENT,
+  FONT_SIZE_STORAGE_KEY,
+  clampEditorFontSize,
+  clampEditorLetterSpacing,
+  clampEditorLineHeight,
   isCursorBlinkingStyle,
   isCursorStyle,
+  isEditorFontWeight,
+  isEditorTabSize,
   readStoredCursorBlinking,
   readStoredCursorStyle,
+  readStoredFontFamily,
+  readStoredFontLigatures,
+  readStoredFontSize,
+  readStoredFontWeight,
+  readStoredLetterSpacing,
+  readStoredLineHeight,
+  readStoredTabSize,
+  resolveEditorFontFamily,
   type CursorBlinkingStyle,
   type CursorStyle,
+  type EditorFontWeight,
+  type EditorPreferences,
+  type EditorTabSize,
 } from '../types/editor';
 import type { WritingEditorBridge, WritingEditorState, WritingLanguage } from '../types/writing';
 
-export type { CursorBlinkingStyle, CursorStyle };
+export type { CursorBlinkingStyle, CursorStyle, EditorFontWeight, EditorTabSize };
 import type { AutomationEditorBridge } from '../types/automation';
 import { createWritingEditorBridge } from '../editor/writingBridge';
 import { createWorkspaceAutomationBridge } from '../editor/workspaceAutomationBridge';
@@ -107,6 +126,14 @@ interface EditorViewProps {
   wordWrap?: boolean;
   cursorBlinking?: CursorBlinkingStyle;
   cursorStyle?: CursorStyle;
+  fontFamily?: string;
+  fontSize?: number;
+  lineHeight?: number;
+  letterSpacing?: number;
+  fontLigatures?: boolean;
+  fontWeight?: EditorFontWeight;
+  tabSize?: EditorTabSize;
+  onFontSizeChange?: (fontSize: number) => void;
 }
 
 export const EditorView: React.FC<EditorViewProps> = ({
@@ -131,6 +158,14 @@ export const EditorView: React.FC<EditorViewProps> = ({
   wordWrap,
   cursorBlinking,
   cursorStyle,
+  fontFamily,
+  fontSize: fontSizeProp,
+  lineHeight,
+  letterSpacing,
+  fontLigatures,
+  fontWeight,
+  tabSize,
+  onFontSizeChange,
 }) => {
   const { monacoTheme } = useTheme();
   const { i18n: reactI18n } = useTranslation('writing');
@@ -210,16 +245,13 @@ export const EditorView: React.FC<EditorViewProps> = ({
   }, []);
 
   // Bounded code font size state (10px to 28px, default 14px)
-  const [fontSize, setFontSize] = useState<number>(() => {
-    const saved = localStorage.getItem('sciencebatch:editor-font-size');
-    if (saved) {
-      const parsed = parseInt(saved, 10);
-      if (!isNaN(parsed) && parsed >= 10 && parsed <= 28) {
-        return parsed;
-      }
-    }
-    return 14;
-  });
+  const [storedFontSize, setStoredFontSize] = useState<number>(readStoredFontSize);
+  const [storedFontFamily, setStoredFontFamily] = useState<string>(readStoredFontFamily);
+  const [storedLineHeight, setStoredLineHeight] = useState<number>(readStoredLineHeight);
+  const [storedLetterSpacing, setStoredLetterSpacing] = useState<number>(readStoredLetterSpacing);
+  const [storedFontLigatures, setStoredFontLigatures] = useState<boolean>(readStoredFontLigatures);
+  const [storedFontWeight, setStoredFontWeight] = useState<EditorFontWeight>(readStoredFontWeight);
+  const [storedTabSize, setStoredTabSize] = useState<EditorTabSize>(readStoredTabSize);
 
   const [storedWordWrap, setStoredWordWrap] = useState<boolean>(() => {
     const saved = localStorage.getItem('sciencebatch:editor-word-wrap');
@@ -253,6 +285,42 @@ export const EditorView: React.FC<EditorViewProps> = ({
     return () => window.removeEventListener(CURSOR_PREFERENCES_CHANGED_EVENT, handleCursorPreferencesChanged);
   }, []);
 
+  useEffect(() => {
+    const handleEditorPreferencesChanged = (e: Event) => {
+      const detail = (e as CustomEvent<Partial<EditorPreferences>>).detail;
+      if (!detail) return;
+      if (typeof detail.fontFamily === 'string') {
+        setStoredFontFamily(detail.fontFamily);
+      }
+      if (typeof detail.fontSize === 'number') {
+        setStoredFontSize(clampEditorFontSize(detail.fontSize));
+      }
+      if (typeof detail.lineHeight === 'number') {
+        setStoredLineHeight(clampEditorLineHeight(detail.lineHeight));
+      }
+      if (typeof detail.letterSpacing === 'number') {
+        setStoredLetterSpacing(clampEditorLetterSpacing(detail.letterSpacing));
+      }
+      if (typeof detail.fontLigatures === 'boolean') {
+        setStoredFontLigatures(detail.fontLigatures);
+      }
+      if (isEditorFontWeight(detail.fontWeight)) {
+        setStoredFontWeight(detail.fontWeight);
+      }
+      if (isEditorTabSize(detail.tabSize)) {
+        setStoredTabSize(detail.tabSize);
+      }
+      if (isCursorBlinkingStyle(detail.cursorBlinking)) {
+        setStoredCursorBlinking(detail.cursorBlinking);
+      }
+      if (isCursorStyle(detail.cursorStyle)) {
+        setStoredCursorStyle(detail.cursorStyle);
+      }
+    };
+    window.addEventListener(EDITOR_PREFERENCES_CHANGED_EVENT, handleEditorPreferencesChanged);
+    return () => window.removeEventListener(EDITOR_PREFERENCES_CHANGED_EVENT, handleEditorPreferencesChanged);
+  }, []);
+
   const isLargeDocument = value.length > LARGE_DOCUMENT_INTERACTIVE_LIMIT;
   const effectiveWordWrap = wordWrap ?? storedWordWrap;
   const resolvedWordWrapOption: 'on' | 'off' =
@@ -263,6 +331,21 @@ export const EditorView: React.FC<EditorViewProps> = ({
         : 'off';
   const effectiveCursorBlinking = cursorBlinking ?? storedCursorBlinking;
   const effectiveCursorStyle = cursorStyle ?? storedCursorStyle;
+  const effectiveFontFamily = fontFamily ?? storedFontFamily;
+  const resolvedFontFamily = resolveEditorFontFamily(effectiveFontFamily);
+  const effectiveFontSize = fontSizeProp !== undefined ? clampEditorFontSize(fontSizeProp) : storedFontSize;
+  const effectiveLineHeight = lineHeight !== undefined ? clampEditorLineHeight(lineHeight) : storedLineHeight;
+  const effectiveLetterSpacing = letterSpacing !== undefined ? clampEditorLetterSpacing(letterSpacing) : storedLetterSpacing;
+  const effectiveFontLigatures = fontLigatures ?? storedFontLigatures;
+  const effectiveFontWeight = fontWeight ?? storedFontWeight;
+  const effectiveTabSize = tabSize ?? storedTabSize;
+
+  const effectiveFontSizeRef = useRef(effectiveFontSize);
+  effectiveFontSizeRef.current = effectiveFontSize;
+  const effectiveTabSizeRef = useRef(effectiveTabSize);
+  effectiveTabSizeRef.current = effectiveTabSize;
+  const onFontSizeChangeRef = useRef(onFontSizeChange);
+  onFontSizeChangeRef.current = onFontSizeChange;
 
   useEffect(() => {
     editorRef.current?.updateOptions({ wordWrap: resolvedWordWrapOption });
@@ -275,17 +358,63 @@ export const EditorView: React.FC<EditorViewProps> = ({
     });
   }, [effectiveCursorBlinking, effectiveCursorStyle]);
 
-  const updateFontSize = useCallback((updater: (prev: number) => number) => {
-    setFontSize((prev: number) => {
-      const next = Math.min(28, Math.max(10, updater(prev)));
-      if (next !== prev) {
-        localStorage.setItem('sciencebatch:editor-font-size', String(next));
-        if (editorRef.current) {
-          editorRef.current.updateOptions({ fontSize: next });
-        }
-      }
-      return next;
+  useEffect(() => {
+    const editor = editorRef.current;
+    if (!editor) return;
+    editor.updateOptions({
+      fontFamily: resolvedFontFamily,
+      fontSize: effectiveFontSize,
+      lineHeight: effectiveLineHeight,
+      letterSpacing: effectiveLetterSpacing,
+      fontLigatures: effectiveFontLigatures,
+      fontWeight: effectiveFontWeight,
+      tabSize: effectiveTabSize,
     });
+    editor.getModel()?.updateOptions({ tabSize: effectiveTabSize });
+  }, [
+    resolvedFontFamily,
+    effectiveFontSize,
+    effectiveLineHeight,
+    effectiveLetterSpacing,
+    effectiveFontLigatures,
+    effectiveFontWeight,
+    effectiveTabSize,
+  ]);
+
+  useEffect(() => {
+    monacoRef.current?.editor.remeasureFonts();
+  }, [
+    resolvedFontFamily,
+    effectiveFontSize,
+    effectiveLineHeight,
+    effectiveLetterSpacing,
+    effectiveFontLigatures,
+    effectiveFontWeight,
+  ]);
+
+  useEffect(() => {
+    editorRef.current?.getModel()?.updateOptions({ tabSize: effectiveTabSize });
+  }, [documentId, editorModelPath, effectiveTabSize]);
+
+  const updateFontSize = useCallback((updater: (prev: number) => number) => {
+    const prev = effectiveFontSizeRef.current;
+    const next = clampEditorFontSize(updater(prev));
+    if (next === prev) return;
+    effectiveFontSizeRef.current = next;
+    setStoredFontSize(next);
+    try {
+      localStorage.setItem(FONT_SIZE_STORAGE_KEY, String(next));
+    } catch {
+      // Ignore storage errors in restricted environments.
+    }
+    editorRef.current?.updateOptions({ fontSize: next });
+    monacoRef.current?.editor.remeasureFonts();
+    onFontSizeChangeRef.current?.(next);
+    window.dispatchEvent(
+      new CustomEvent<Partial<EditorPreferences>>(EDITOR_PREFERENCES_CHANGED_EVENT, {
+        detail: { fontSize: next },
+      }),
+    );
   }, []);
 
   // Global safeguard: intercept window.open calls to open external URLs in the OS default browser
@@ -591,6 +720,7 @@ export const EditorView: React.FC<EditorViewProps> = ({
     if (model) {
       // Explicitly enforce the correct language on initial mount
       monaco.editor.setModelLanguage(model, editorLanguage);
+      model.updateOptions({ tabSize: effectiveTabSizeRef.current });
 
       if (engine === 'latex') {
         lintLatexDocument(model, monaco);
@@ -662,7 +792,7 @@ export const EditorView: React.FC<EditorViewProps> = ({
       updateFontSize((prev) => prev - 1);
     });
     editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Digit0, () => {
-      updateFontSize(() => 14);
+      updateFontSize(() => DEFAULT_FONT_SIZE);
     });
 
     editor.onDidFocusEditorWidget(() => {
@@ -914,10 +1044,13 @@ export const EditorView: React.FC<EditorViewProps> = ({
   const editorOptions = useMemo<monacoType.editor.IStandaloneEditorConstructionOptions>(
     () => ({
       readOnly,
-      fontSize,
+      fontSize: effectiveFontSize,
       mouseWheelZoom: false,
-      fontFamily: "'JetBrains Mono', 'Fira Code', 'Cascadia Code', Consolas, monospace",
-      fontLigatures: true,
+      fontFamily: resolvedFontFamily,
+      lineHeight: effectiveLineHeight,
+      letterSpacing: effectiveLetterSpacing,
+      fontLigatures: effectiveFontLigatures,
+      fontWeight: effectiveFontWeight,
       fixedOverflowWidgets: true,
       useShadowDOM: false,
       links: true,
@@ -935,7 +1068,7 @@ export const EditorView: React.FC<EditorViewProps> = ({
       roundedSelection: false,
       scrollBeyondLastLine: false,
       automaticLayout: true,
-      tabSize: 2,
+      tabSize: effectiveTabSize,
       insertSpaces: true,
       // A single multi-megabyte visual line is expensive to wrap and lay
       // out. Keep normal documents wrapped while large sources stay usable.
@@ -976,7 +1109,20 @@ export const EditorView: React.FC<EditorViewProps> = ({
         enabled: 'on' as any,
       },
     }),
-    [readOnly, fontSize, isLargeDocument, resolvedWordWrapOption, effectiveCursorBlinking, effectiveCursorStyle],
+    [
+      readOnly,
+      effectiveFontSize,
+      resolvedFontFamily,
+      effectiveLineHeight,
+      effectiveLetterSpacing,
+      effectiveFontLigatures,
+      effectiveFontWeight,
+      effectiveTabSize,
+      isLargeDocument,
+      resolvedWordWrapOption,
+      effectiveCursorBlinking,
+      effectiveCursorStyle,
+    ],
   );
 
   return (

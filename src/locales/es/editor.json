@@ -431,7 +431,8 @@
       "customMacroDetail": "Macro del proyecto (clase/paquete)",
       "customMacroDocumentation": "Comando personalizado definido en un archivo de clase (.cls) o estilo (.sty) del espacio de trabajo.",
       "hoverCommandHeading": "Comando LaTeX",
-      "hoverEnvironmentHeading": "Entorno LaTeX"
+      "hoverEnvironmentHeading": "Entorno LaTeX",
+      "systemFontDetail": "Fuente del sistema"
     },
     "typst": {
       "symbolDocumentation": "Símbolo integrado de Typst: {{id}}",
@@ -450,7 +451,8 @@
       "heading2Detail": "Encabezado de subsección de segundo nivel",
       "heading2Documentation": "Encabezado de subsección de segundo nivel con etiqueta de referencia cruzada",
       "blockMathDetail": "Bloque de ecuación matemática",
-      "blockMathDocumentation": "Bloque de ecuación matemática con etiqueta de referencia"
+      "blockMathDocumentation": "Bloque de ecuación matemática con etiqueta de referencia",
+      "systemFontDetail": "Fuente del sistema"
     }
   },
   "latexCommands": {

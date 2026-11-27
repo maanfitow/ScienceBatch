@@ -73,6 +73,7 @@
       "block-outline": "Contorno de bloque",
       "underline-thin": "Subrayado fino"
     },
+    "editorSettings": "Texto y apariencia del editor...",
     "commandPalette": "Paleta de comandos..."
   },
   "tools": {
@@ -226,5 +227,46 @@
     "copyImage": "Copiar imagen",
     "copyLatexSnippet": "Copiar fragmento LaTeX",
     "copyTypstSnippet": "Copiar fragmento Typst"
+  },
+  "editorSettingsModal": {
+    "title": "Texto y apariencia del editor",
+    "closeAria": "Cerrar diálogo de configuración del editor",
+    "sections": {
+      "fontAndTypography": "Fuente y tipografía",
+      "livePreview": "Vista previa en vivo",
+      "cursor": "Cursor"
+    },
+    "fontFamilyLabel": "Familia de fuente",
+    "bundledDefaultButton": "JetBrains Mono (Predeterminada)",
+    "searchFontsPlaceholder": "Buscar fuentes instaladas en el sistema...",
+    "searchFontsAria": "Buscar fuentes del sistema",
+    "monospaceOnly": "Solo monoespaciadas",
+    "refreshFonts": "Actualizar",
+    "refreshFontsAria": "Actualizar fuentes del sistema",
+    "monoBadge": "Mono",
+    "loadingFonts": "Cargando fuentes del sistema...",
+    "noSystemFontsHint": "La enumeración de fuentes del sistema no está disponible en este entorno. La pila integrada JetBrains Mono sigue activa.",
+    "noMatchingFonts": "Ninguna fuente instalada coincide con tu filtro.",
+    "fontSizeLabel": "Tamaño de fuente",
+    "fontSizeValue": "{{size}} px",
+    "lineHeightLabel": "Altura de línea",
+    "lineHeightAuto": "Automática (Predeterminada)",
+    "letterSpacingLabel": "Espaciado entre letras",
+    "letterSpacingValue": "{{value}} px",
+    "fontWeightLabel": "Grosor de fuente",
+    "fontWeightOptions": {
+      "normal": "Normal (400)",
+      "500": "Medio (500)",
+      "600": "Seminegrita (600)",
+      "700": "Negrita (700)"
+    },
+    "tabSizeLabel": "Tamaño de tabulación",
+    "tabSizeSpaces": "{{count}} espacios",
+    "fontLigaturesLabel": "Activar ligaduras tipográficas",
+    "wordWrapLabel": "Ajuste de línea",
+    "cursorBlinkingLabel": "Parpadeo del cursor",
+    "cursorStyleLabel": "Estilo del cursor",
+    "previewAriaLabel": "Vista previa de tipografía en vivo",
+    "resetToDefaults": "Restablecer valores predeterminados"
   }
 }

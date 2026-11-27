@@ -1,13 +1,30 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { invoke } from '@tauri-apps/api/core';
-import { X, RotateCw, FileCode2, Image as ImageIcon, FileText, Pin } from 'lucide-react';
+import {
+  X,
+  XCircle,
+  XSquare,
+  RotateCw,
+  FileCode2,
+  Image as ImageIcon,
+  FileText,
+  Pin,
+  PinOff,
+  Copy,
+  TextSelect,
+} from 'lucide-react';
 import * as pdfjs from 'pdfjs-dist';
 import type { RenderTask, PDFDocumentProxy } from 'pdfjs-dist';
 import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { toast } from 'sonner';
 import { EditorView } from './EditorView';
-import type { CursorBlinkingStyle, CursorStyle } from '../types/editor';
+import type {
+  CursorBlinkingStyle,
+  CursorStyle,
+  EditorFontWeight,
+  EditorTabSize,
+} from '../types/editor';
 import { WorkspaceTab } from '../types/workspace';
 import { GitDiffResult } from '../types/git';
 import { ContextMenu, ContextMenuAction } from './ContextMenu';
@@ -62,13 +79,21 @@ interface WorkspaceTabsProps {
   getDocumentRevision?: (documentId: string) => number;
   cursorBlinking?: CursorBlinkingStyle;
   cursorStyle?: CursorStyle;
+  fontFamily?: string;
+  fontSize?: number;
+  lineHeight?: number;
+  letterSpacing?: number;
+  fontLigatures?: boolean;
+  fontWeight?: EditorFontWeight;
+  tabSize?: EditorTabSize;
+  onFontSizeChange?: (fontSize: number) => void;
 }
 
 export const WorkspaceTabs: React.FC<WorkspaceTabsProps> = ({
   tabs, activeTabId, projectRoot, sourceCode, engine, activeFilePath,
   onChange, onActivate, onPromote, onClose, onPin, errors, warnings, jumpRequest, readOnly,
   isScratchpad, canAddPackages, onWritingBridgeChange, onAutomationBridgeChange, getDocumentRevision,
-  cursorBlinking, cursorStyle,
+  cursorBlinking, cursorStyle, fontFamily, fontSize, lineHeight, letterSpacing, fontLigatures, fontWeight, tabSize, onFontSizeChange,
 }) => {
   const { t } = useTranslation(['sidebar', 'common']);
   const activeTab = tabs.find(tab => tab.id === activeTabId) ?? null;
@@ -143,10 +168,29 @@ export const WorkspaceTabs: React.FC<WorkspaceTabsProps> = ({
     else if (tabRect.right > visibleRight) strip.scrollLeft += tabRect.right - visibleRight;
   }, [activeTabId, tabs.length]);
   const closeActions: ContextMenuAction[] = selectedTab ? [
-    { label: selectedTab.pinned ? t('sidebar:tabs.contextMenu.unpin') : t('sidebar:tabs.contextMenu.pin'), onSelect: () => onPin(selectedTab.id) },
-    { label: t('common:actions.close'), onSelect: () => onClose(false, selectedTab.id), separatorBefore: true },
-    { label: t('sidebar:tabs.contextMenu.closeOthers'), onSelect: () => onClose(false, selectedTab.id, true) },
-    { label: t('sidebar:tabs.contextMenu.closeAllUnpinned'), onSelect: () => onClose(true) },
+    {
+      label: selectedTab.pinned ? t('sidebar:tabs.contextMenu.unpin') : t('sidebar:tabs.contextMenu.pin'),
+      icon: selectedTab.pinned ? <PinOff size={14} /> : <Pin size={14} />,
+      onSelect: () => onPin(selectedTab.id),
+    },
+    {
+      label: t('common:actions.close'),
+      icon: <X size={14} />,
+      shortcut: 'Ctrl+W',
+      onSelect: () => onClose(false, selectedTab.id),
+      separatorBefore: true,
+    },
+    {
+      label: t('sidebar:tabs.contextMenu.closeOthers'),
+      icon: <XCircle size={14} />,
+      onSelect: () => onClose(false, selectedTab.id, true),
+    },
+    {
+      label: t('sidebar:tabs.contextMenu.closeAllUnpinned'),
+      icon: <XSquare size={14} />,
+      shortcut: 'Ctrl+Shift+W',
+      onSelect: () => onClose(true),
+    },
   ] : [];
   return (
     <section className="workspace-tabs">
@@ -164,7 +208,7 @@ export const WorkspaceTabs: React.FC<WorkspaceTabsProps> = ({
       {contextMenu && selectedTab && <ContextMenu x={contextMenu.x} y={contextMenu.y} actions={closeActions} onClose={() => setContextMenu(null)} />}
       <div className="workspace-tab-content">
         {!activeTab ? <div className="workspace-empty">{t('sidebar:tabs.emptyState')}</div> : activeTab.kind === 'source' ? (
-          <EditorView value={sourceCode} onChange={onChange} errors={errors} warnings={warnings} jumpRequest={jumpRequest} engine={engine} activeFilePath={activeFilePath} readOnly={readOnly} documentId={activeTab.id} openDocumentIds={openDocumentIds} openDocumentIdsKey={tabIds} isScratchpad={isScratchpad} canAddPackages={canAddPackages} onWritingBridgeChange={handleWritingBridgeChange} onAutomationBridgeChange={onAutomationBridgeChange} getDocumentRevision={getDocumentRevision} cursorBlinking={cursorBlinking} cursorStyle={cursorStyle} />
+          <EditorView value={sourceCode} onChange={onChange} errors={errors} warnings={warnings} jumpRequest={jumpRequest} engine={engine} activeFilePath={activeFilePath} readOnly={readOnly} documentId={activeTab.id} openDocumentIds={openDocumentIds} openDocumentIdsKey={tabIds} isScratchpad={isScratchpad} canAddPackages={canAddPackages} onWritingBridgeChange={handleWritingBridgeChange} onAutomationBridgeChange={onAutomationBridgeChange} getDocumentRevision={getDocumentRevision} cursorBlinking={cursorBlinking} cursorStyle={cursorStyle} fontFamily={fontFamily} fontSize={fontSize} lineHeight={lineHeight} letterSpacing={letterSpacing} fontLigatures={fontLigatures} fontWeight={fontWeight} tabSize={tabSize} onFontSizeChange={onFontSizeChange} />
         ) : activeTab.kind === 'diff' ? (
           <DiffTab path={activeTab.path || ''} projectRoot={projectRoot} repositoryRoot={activeTab.repositoryRoot || projectRoot} />
         ) : (
@@ -535,6 +579,7 @@ const AssetTab: React.FC<{ path: string }> = ({ path }) => {
       ? [
           {
             label: t('sidebar:tabs.asset.contextMenu.copyImage'),
+            icon: <ImageIcon size={14} />,
             onSelect: () => {
               void handleCopyImageElement();
             },
@@ -543,6 +588,7 @@ const AssetTab: React.FC<{ path: string }> = ({ path }) => {
       : [
           {
             label: t('common:actions.copy'),
+            icon: <Copy size={14} />,
             disabled: !contextMenu.hasSelection,
             onSelect: () => {
               void handleCopySelection();
@@ -552,6 +598,7 @@ const AssetTab: React.FC<{ path: string }> = ({ path }) => {
             ? [
                 {
                   label: t('sidebar:tabs.asset.contextMenu.copyImage'),
+                  icon: <ImageIcon size={14} />,
                   onSelect: () => {
                     const imageHit = contextMenu.imageHit;
                     if (!imageHit) return;
@@ -574,6 +621,7 @@ const AssetTab: React.FC<{ path: string }> = ({ path }) => {
             : []),
           {
             label: t('sidebar:tabs.asset.contextMenu.selectAll'),
+            icon: <TextSelect size={14} />,
             onSelect: () => {
               selectAllInside(textLayerRef.current);
             },

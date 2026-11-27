@@ -15,6 +15,7 @@ import { CloneRepositoryModal } from './components/CloneRepositoryModal';
 import { WorkspaceTabs } from './components/WorkspaceTabs';
 import { ProjectResourcesDialog } from './components/ProjectResourcesDialog';
 import { UpdateModal } from './components/UpdateModal';
+import { EditorSettingsModal } from './components/EditorSettingsModal';
 import { SidebarActivityBar, SidebarContentPanels } from './components/sidebar';
 import { WritingRibbon } from './components/writing/WritingRibbon';
 
@@ -24,13 +25,22 @@ import { useWorkspaceAutomation } from './hooks/useWorkspaceAutomation';
 import { useTheme } from './themes/ThemeContext';
 import { ViewMode } from './types';
 import {
-  CURSOR_BLINKING_STORAGE_KEY,
   CURSOR_PREFERENCES_CHANGED_EVENT,
-  CURSOR_STYLE_STORAGE_KEY,
-  readStoredCursorBlinking,
-  readStoredCursorStyle,
+  DEFAULT_EDITOR_PREFERENCES,
+  EDITOR_PREFERENCES_CHANGED_EVENT,
+  clampEditorFontSize,
+  clampEditorLetterSpacing,
+  clampEditorLineHeight,
+  isCursorBlinkingStyle,
+  isCursorStyle,
+  isEditorFontWeight,
+  isEditorTabSize,
+  persistEditorPreferences,
+  readStoredEditorPreferences,
+  sanitizeEditorFontFamily,
   type CursorBlinkingStyle,
   type CursorStyle,
+  type EditorPreferences,
 } from './types/editor';
 import { tabIsDirty, type WorkspaceTab } from './types/workspace';
 import type { ProjectResourceSnapshot } from './types/projectResources';
@@ -86,13 +96,13 @@ export const App: React.FC = () => {
   const [isNewProjectModalOpen, setIsNewProjectModalOpen] = useState<boolean>(false);
   const [newProjectModalInitialTab, setNewProjectModalInitialTab] = useState<'create' | 'import'>('create');
   const [isCloneRepositoryModalOpen, setIsCloneRepositoryModalOpen] = useState(false);
+  const [isEditorSettingsModalOpen, setIsEditorSettingsModalOpen] = useState(false);
   const cloneInProgressRef = React.useRef(false);
   const [wordWrap, setWordWrap] = useState<boolean>(() => {
     const saved = localStorage.getItem('sciencebatch:editor-word-wrap');
     return saved === null ? true : saved === 'true';
   });
-  const [cursorBlinking, setCursorBlinking] = useState<CursorBlinkingStyle>(readStoredCursorBlinking);
-  const [cursorStyle, setCursorStyle] = useState<CursorStyle>(readStoredCursorStyle);
+  const [editorPreferences, setEditorPreferences] = useState<EditorPreferences>(readStoredEditorPreferences);
 
   const handleToggleWordWrap = useCallback(() => {
     setWordWrap((prev) => {
@@ -103,24 +113,159 @@ export const App: React.FC = () => {
     });
   }, []);
 
-  const handleChangeCursorBlinking = useCallback((next: CursorBlinkingStyle) => {
-    setCursorBlinking(next);
-    try {
-      localStorage.setItem(CURSOR_BLINKING_STORAGE_KEY, next);
-    } catch {
-      // Ignore storage errors in restricted environments.
+  const handleUpdateEditorPreferences = useCallback((partial: Partial<EditorPreferences>) => {
+    const normalized: Partial<EditorPreferences> = {};
+    if (isCursorBlinkingStyle(partial.cursorBlinking)) {
+      normalized.cursorBlinking = partial.cursorBlinking;
     }
-    window.dispatchEvent(new CustomEvent(CURSOR_PREFERENCES_CHANGED_EVENT, { detail: { cursorBlinking: next } }));
+    if (isCursorStyle(partial.cursorStyle)) {
+      normalized.cursorStyle = partial.cursorStyle;
+    }
+    if (typeof partial.fontFamily === 'string') {
+      normalized.fontFamily = sanitizeEditorFontFamily(partial.fontFamily);
+    }
+    if (typeof partial.fontSize === 'number') {
+      normalized.fontSize = clampEditorFontSize(partial.fontSize);
+    }
+    if (typeof partial.lineHeight === 'number') {
+      normalized.lineHeight = clampEditorLineHeight(partial.lineHeight);
+    }
+    if (typeof partial.letterSpacing === 'number') {
+      normalized.letterSpacing = clampEditorLetterSpacing(partial.letterSpacing);
+    }
+    if (typeof partial.fontLigatures === 'boolean') {
+      normalized.fontLigatures = partial.fontLigatures;
+    }
+    if (isEditorFontWeight(partial.fontWeight)) {
+      normalized.fontWeight = partial.fontWeight;
+    }
+    if (isEditorTabSize(partial.tabSize)) {
+      normalized.tabSize = partial.tabSize;
+    }
+
+    if (Object.keys(normalized).length === 0) return;
+
+    setEditorPreferences((prev) => ({ ...prev, ...normalized }));
+    persistEditorPreferences(normalized);
+
+    window.dispatchEvent(
+      new CustomEvent<Partial<EditorPreferences>>(EDITOR_PREFERENCES_CHANGED_EVENT, {
+        detail: normalized,
+      }),
+    );
+
+    if (normalized.cursorBlinking !== undefined || normalized.cursorStyle !== undefined) {
+      window.dispatchEvent(
+        new CustomEvent(CURSOR_PREFERENCES_CHANGED_EVENT, {
+          detail: {
+            ...(normalized.cursorBlinking !== undefined ? { cursorBlinking: normalized.cursorBlinking } : {}),
+            ...(normalized.cursorStyle !== undefined ? { cursorStyle: normalized.cursorStyle } : {}),
+          },
+        }),
+      );
+    }
   }, []);
 
-  const handleChangeCursorStyle = useCallback((next: CursorStyle) => {
-    setCursorStyle(next);
-    try {
-      localStorage.setItem(CURSOR_STYLE_STORAGE_KEY, next);
-    } catch {
-      // Ignore storage errors in restricted environments.
-    }
-    window.dispatchEvent(new CustomEvent(CURSOR_PREFERENCES_CHANGED_EVENT, { detail: { cursorStyle: next } }));
+  const handleResetEditorPreferences = useCallback(() => {
+    setEditorPreferences(DEFAULT_EDITOR_PREFERENCES);
+    persistEditorPreferences(DEFAULT_EDITOR_PREFERENCES);
+    window.dispatchEvent(
+      new CustomEvent<Partial<EditorPreferences>>(EDITOR_PREFERENCES_CHANGED_EVENT, {
+        detail: DEFAULT_EDITOR_PREFERENCES,
+      }),
+    );
+    window.dispatchEvent(
+      new CustomEvent(CURSOR_PREFERENCES_CHANGED_EVENT, {
+        detail: {
+          cursorBlinking: DEFAULT_EDITOR_PREFERENCES.cursorBlinking,
+          cursorStyle: DEFAULT_EDITOR_PREFERENCES.cursorStyle,
+        },
+      }),
+    );
+  }, []);
+
+  const handleChangeCursorBlinking = useCallback(
+    (next: CursorBlinkingStyle) => {
+      handleUpdateEditorPreferences({ cursorBlinking: next });
+    },
+    [handleUpdateEditorPreferences],
+  );
+
+  const handleChangeCursorStyle = useCallback(
+    (next: CursorStyle) => {
+      handleUpdateEditorPreferences({ cursorStyle: next });
+    },
+    [handleUpdateEditorPreferences],
+  );
+
+  const handleEditorFontSizeChange = useCallback((nextFontSize: number) => {
+    const normalized = clampEditorFontSize(nextFontSize);
+    setEditorPreferences((prev) => (prev.fontSize === normalized ? prev : { ...prev, fontSize: normalized }));
+  }, []);
+
+  useEffect(() => {
+    const handleExternalPreferencesChanged = (event: Event) => {
+      const detail = (event as CustomEvent<Partial<EditorPreferences>>).detail;
+      if (!detail) return;
+      setEditorPreferences((prev) => {
+        const next: EditorPreferences = { ...prev };
+        let changed = false;
+
+        if (typeof detail.fontFamily === 'string') {
+          const val = sanitizeEditorFontFamily(detail.fontFamily);
+          if (val !== prev.fontFamily) {
+            next.fontFamily = val;
+            changed = true;
+          }
+        }
+        if (typeof detail.fontSize === 'number') {
+          const val = clampEditorFontSize(detail.fontSize);
+          if (val !== prev.fontSize) {
+            next.fontSize = val;
+            changed = true;
+          }
+        }
+        if (typeof detail.lineHeight === 'number') {
+          const val = clampEditorLineHeight(detail.lineHeight);
+          if (val !== prev.lineHeight) {
+            next.lineHeight = val;
+            changed = true;
+          }
+        }
+        if (typeof detail.letterSpacing === 'number') {
+          const val = clampEditorLetterSpacing(detail.letterSpacing);
+          if (val !== prev.letterSpacing) {
+            next.letterSpacing = val;
+            changed = true;
+          }
+        }
+        if (typeof detail.fontLigatures === 'boolean' && detail.fontLigatures !== prev.fontLigatures) {
+          next.fontLigatures = detail.fontLigatures;
+          changed = true;
+        }
+        if (isEditorFontWeight(detail.fontWeight) && detail.fontWeight !== prev.fontWeight) {
+          next.fontWeight = detail.fontWeight;
+          changed = true;
+        }
+        if (isEditorTabSize(detail.tabSize) && detail.tabSize !== prev.tabSize) {
+          next.tabSize = detail.tabSize;
+          changed = true;
+        }
+        if (isCursorBlinkingStyle(detail.cursorBlinking) && detail.cursorBlinking !== prev.cursorBlinking) {
+          next.cursorBlinking = detail.cursorBlinking;
+          changed = true;
+        }
+        if (isCursorStyle(detail.cursorStyle) && detail.cursorStyle !== prev.cursorStyle) {
+          next.cursorStyle = detail.cursorStyle;
+          changed = true;
+        }
+
+        return changed ? next : prev;
+      });
+    };
+
+    window.addEventListener(EDITOR_PREFERENCES_CHANGED_EVENT, handleExternalPreferencesChanged);
+    return () => window.removeEventListener(EDITOR_PREFERENCES_CHANGED_EVENT, handleExternalPreferencesChanged);
   }, []);
 
   // Diagnostics & Inverse Search Line Navigation
@@ -933,10 +1078,11 @@ export const App: React.FC = () => {
         onFitWidth={compiler.handleFitWidth}
         wordWrap={wordWrap}
         onToggleWordWrap={handleToggleWordWrap}
-        cursorBlinking={cursorBlinking}
+        cursorBlinking={editorPreferences.cursorBlinking}
         onChangeCursorBlinking={handleChangeCursorBlinking}
-        cursorStyle={cursorStyle}
+        cursorStyle={editorPreferences.cursorStyle}
         onChangeCursorStyle={handleChangeCursorStyle}
+        onOpenEditorSettings={() => setIsEditorSettingsModalOpen(true)}
         recentProjects={recentProjects}
         onOpenRecentProject={(path) => openProjectFolder(path)}
         hasOpenProject={viewMode === 'editor'}
@@ -1101,8 +1247,16 @@ export const App: React.FC = () => {
                 onWritingBridgeChange={handleWritingBridgeChange}
                 onAutomationBridgeChange={handleAutomationEditorBridgeChange}
                 getDocumentRevision={project.getDocumentRevision}
-                cursorBlinking={cursorBlinking}
-                cursorStyle={cursorStyle}
+                cursorBlinking={editorPreferences.cursorBlinking}
+                cursorStyle={editorPreferences.cursorStyle}
+                fontFamily={editorPreferences.fontFamily}
+                fontSize={editorPreferences.fontSize}
+                lineHeight={editorPreferences.lineHeight}
+                letterSpacing={editorPreferences.letterSpacing}
+                fontLigatures={editorPreferences.fontLigatures}
+                fontWeight={editorPreferences.fontWeight}
+                tabSize={editorPreferences.tabSize}
+                onFontSizeChange={handleEditorFontSizeChange}
               />
             </Panel>
 
@@ -1172,6 +1326,16 @@ export const App: React.FC = () => {
         checkError={updateNotifier.checkError}
         onCheckAgain={() => { void updateNotifier.checkForUpdates({ silent: false }); }}
         onClose={updateNotifier.closeModal}
+      />
+
+      <EditorSettingsModal
+        isOpen={isEditorSettingsModalOpen}
+        preferences={editorPreferences}
+        wordWrap={wordWrap}
+        onUpdatePreferences={handleUpdateEditorPreferences}
+        onResetPreferences={handleResetEditorPreferences}
+        onToggleWordWrap={handleToggleWordWrap}
+        onClose={() => setIsEditorSettingsModalOpen(false)}
       />
 
       <Toaster position="bottom-center" closeButton theme={theme === 'light' ? 'light' : 'dark'} />
