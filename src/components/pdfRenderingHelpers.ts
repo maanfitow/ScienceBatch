@@ -71,11 +71,304 @@ export interface RenderPagesOptions {
   createAnnotationLayer?: (params: AnnotationLayerConstructorParams) => AnnotationLayerInstance;
 }
 
+export const MAX_PDF_DEVICE_PIXEL_RATIO = 2.0;
+export const DEFAULT_VIRTUAL_RENDER_BUFFER = 2;
+export const DEFAULT_VIRTUAL_EVICT_BUFFER = 3;
+
+export interface PdfPageDimensions {
+  widthPt: number;
+  heightPt: number;
+}
+
+export interface EnsurePdfPageWrappersOptions {
+  pagesContainer: HTMLElement;
+  numPages: number;
+  scale: number;
+  pageDimensions?: ReadonlyMap<number, PdfPageDimensions>;
+  defaultDimensions: PdfPageDimensions;
+}
+
+export interface VirtualPageWindowOptions {
+  visiblePages: Iterable<number>;
+  numPages: number;
+  renderBuffer?: number;
+  evictBuffer?: number;
+  fallbackPage?: number;
+}
+
+export interface VirtualPageWindow {
+  renderPages: number[];
+  keepSet: Set<number>;
+  evictPages: number[];
+}
+
+export interface RenderSinglePageOptions {
+  pdfDoc: pdfjsLib.PDFDocumentProxy;
+  pagesContainer: HTMLElement;
+  pageNum: number;
+  scale: number;
+  pixelRatio: number;
+  isCancelled: () => boolean;
+  onPageDimensions?: (pageNum: number, widthPt: number, heightPt: number) => void;
+  onFirstPageDimensions?: (width: number, height: number) => void;
+  registerRenderTask?: (task: pdfjsLib.RenderTask) => void;
+  unregisterRenderTask?: (task: pdfjsLib.RenderTask) => void;
+  createCanvas?: () => HTMLCanvasElement;
+  enableTextLayer?: boolean;
+  registerTextLayerTask?: (task: TextLayerTask) => void;
+  unregisterTextLayerTask?: (task: TextLayerTask) => void;
+  createTextLayer?: (params: TextLayerConstructorParams) => TextLayerInstance;
+  enableAnnotationLayer?: boolean;
+  linkService?: PdfLinkService;
+  linkTitlePrefix?: string;
+  createAnnotationLayer?: (params: AnnotationLayerConstructorParams) => AnnotationLayerInstance;
+}
+
+export interface RenderSinglePageOutcome {
+  success: boolean;
+  cancelled: boolean;
+  error?: unknown;
+  widthPt?: number;
+  heightPt?: number;
+}
+
 export interface RenderPagesOutcome {
   success: boolean;
   cancelled: boolean;
   error?: unknown;
   renderedPages: number;
+}
+
+export interface VirtualizedPdfRendererOptions {
+  pagesContainer: HTMLElement;
+  renderBuffer?: number;
+  evictBuffer?: number;
+  createCanvas?: () => HTMLCanvasElement;
+  createTextLayer?: (params: TextLayerConstructorParams) => TextLayerInstance;
+  createAnnotationLayer?: (params: AnnotationLayerConstructorParams) => AnnotationLayerInstance;
+  canEvictPage?: (pageNum: number, wrapper: HTMLElement) => boolean;
+  onPageDimensions?: (pageNum: number, widthPt: number, heightPt: number) => void;
+  onFirstPageDimensions?: (widthPt: number, heightPt: number) => void;
+  onPageRendered?: (pageNum: number) => void;
+  onError?: (pageNum: number, error: unknown) => void;
+  onWindowSettled?: () => void;
+}
+
+export interface VirtualizedPdfRenderConfig {
+  pdfDoc: pdfjsLib.PDFDocumentProxy;
+  docToken: number;
+  scale: number;
+  pixelRatio?: number;
+  enableTextLayer?: boolean;
+  enableAnnotationLayer?: boolean;
+  linkService?: PdfLinkService;
+  linkTitlePrefix?: string;
+}
+
+export interface VirtualizedPdfRenderer {
+  configure: (config: VirtualizedPdfRenderConfig) => void;
+  setVisiblePages: (pages: Iterable<number>, fallbackPage?: number) => void;
+  cancelActive: () => void;
+  clearAll: (clearDom?: boolean) => void;
+  waitForIdle: () => Promise<void>;
+  getRenderedPages: () => number[];
+}
+
+/**
+ * Caps the effective device pixel ratio at `MAX_PDF_DEVICE_PIXEL_RATIO` (`2.0`)
+ * to prevent unbounded canvas backing-store allocation on ultra-high-DPI displays.
+ */
+export function getCappedPixelRatio(devicePixelRatio?: number): number {
+  const raw =
+    typeof devicePixelRatio === 'number'
+      ? devicePixelRatio
+      : typeof window !== 'undefined'
+        ? window.devicePixelRatio
+        : 1;
+  if (!Number.isFinite(raw) || raw <= 0) {
+    return 1;
+  }
+  return Math.min(raw, MAX_PDF_DEVICE_PIXEL_RATIO);
+}
+
+/**
+ * Explicitly zeros a canvas backing store and detaches it from the DOM so
+ * WebKitGTK / WebView2 release GPU/bitmap memory promptly.
+ */
+export function releaseCanvasBackingStore(canvas: HTMLCanvasElement | null | undefined): void {
+  if (!canvas) return;
+  canvas.width = 0;
+  canvas.height = 0;
+  canvas.remove?.();
+}
+
+/**
+ * Releases a page wrapper's rendered canvas backing store and removes its
+ * `.textLayer` and `.annotationLayer` children while keeping the `.pdf-page-wrapper`
+ * geometry placeholder intact.
+ */
+export function releasePdfPageContent(wrapper: HTMLElement): boolean {
+  let released = false;
+
+  if (typeof wrapper.querySelectorAll === 'function') {
+    const canvases = Array.from(wrapper.querySelectorAll('canvas'));
+    for (const canvas of canvases) {
+      releaseCanvasBackingStore(canvas);
+      released = true;
+    }
+  }
+
+  let safety = 0;
+  while (safety < 16) {
+    const remainingCanvas = wrapper.querySelector('canvas');
+    if (!remainingCanvas) break;
+    releaseCanvasBackingStore(remainingCanvas);
+    released = true;
+    if (wrapper.querySelector('canvas') === remainingCanvas) break;
+    safety++;
+  }
+
+  const textLayer = wrapper.querySelector('.textLayer');
+  if (textLayer) {
+    textLayer.remove();
+    released = true;
+  }
+
+  const annotationLayer = wrapper.querySelector('.annotationLayer');
+  if (annotationLayer) {
+    annotationLayer.remove();
+    released = true;
+  }
+
+  if (wrapper.dataset && 'pdfRenderedKey' in wrapper.dataset) {
+    delete wrapper.dataset.pdfRenderedKey;
+  }
+
+  return released;
+}
+
+/**
+ * Computes the virtualized render and eviction windows for a continuous PDF stack.
+ * `renderPages` is ordered with directly visible pages first, then buffered
+ * neighbors outward from the viewport center.
+ */
+export function computeVirtualPageWindow(options: VirtualPageWindowOptions): VirtualPageWindow {
+  const { numPages } = options;
+  if (!Number.isInteger(numPages) || numPages <= 0) {
+    return { renderPages: [], keepSet: new Set<number>(), evictPages: [] };
+  }
+
+  const renderBuffer = Math.max(0, Math.floor(options.renderBuffer ?? DEFAULT_VIRTUAL_RENDER_BUFFER));
+  const evictBuffer = Math.max(renderBuffer, Math.floor(options.evictBuffer ?? DEFAULT_VIRTUAL_EVICT_BUFFER));
+
+  const visibleSet = new Set<number>();
+  for (const pageNum of options.visiblePages) {
+    if (Number.isInteger(pageNum) && pageNum >= 1 && pageNum <= numPages) {
+      visibleSet.add(pageNum);
+    }
+  }
+
+  if (visibleSet.size === 0) {
+    const fallback = Math.min(Math.max(Math.floor(options.fallbackPage ?? 1), 1), numPages);
+    visibleSet.add(fallback);
+  }
+
+  let minVisible = numPages;
+  let maxVisible = 1;
+  for (const pageNum of visibleSet) {
+    if (pageNum < minVisible) minVisible = pageNum;
+    if (pageNum > maxVisible) maxVisible = pageNum;
+  }
+
+  const center = (minVisible + maxVisible) / 2;
+  const renderStart = Math.max(1, minVisible - renderBuffer);
+  const renderEnd = Math.min(numPages, maxVisible + renderBuffer);
+
+  const renderPages: number[] = [];
+  for (let pageNum = renderStart; pageNum <= renderEnd; pageNum++) {
+    renderPages.push(pageNum);
+  }
+  renderPages.sort((a, b) => {
+    const aVisible = visibleSet.has(a) ? 0 : 1;
+    const bVisible = visibleSet.has(b) ? 0 : 1;
+    if (aVisible !== bVisible) return aVisible - bVisible;
+    const distDiff = Math.abs(a - center) - Math.abs(b - center);
+    if (Math.abs(distDiff) > 1e-6) return distDiff;
+    return a - b;
+  });
+
+  const keepStart = Math.max(1, minVisible - evictBuffer);
+  const keepEnd = Math.min(numPages, maxVisible + evictBuffer);
+  const keepSet = new Set<number>();
+  for (let pageNum = keepStart; pageNum <= keepEnd; pageNum++) {
+    keepSet.add(pageNum);
+  }
+
+  const evictPages: number[] = [];
+  for (let pageNum = 1; pageNum <= numPages; pageNum++) {
+    if (!keepSet.has(pageNum)) {
+      evictPages.push(pageNum);
+    }
+  }
+
+  return { renderPages, keepSet, evictPages };
+}
+
+/**
+ * Ensures `#pdf-page-1`..`#pdf-page-N` placeholders exist with accurate scaled
+ * CSS dimensions while reusing existing wrappers and scaling committed canvases
+ * smoothly in place until replacements render.
+ */
+export function ensurePdfPageWrappers(options: EnsurePdfPageWrappersOptions): HTMLDivElement[] {
+  const { pagesContainer, numPages, scale, pageDimensions, defaultDimensions } = options;
+
+  const existingWrappers = Array.from(
+    pagesContainer.querySelectorAll<HTMLDivElement>('.pdf-page-wrapper'),
+  );
+  for (const staleWrapper of existingWrappers) {
+    const match = staleWrapper.id.match(/^pdf-page-(\d+)$/);
+    const pageNum = match ? Number(match[1]) : 0;
+    if (!match || pageNum < 1 || pageNum > numPages) {
+      releasePdfPageContent(staleWrapper);
+      staleWrapper.remove();
+    }
+  }
+
+  if (numPages <= 0) {
+    return [];
+  }
+
+  const orderedWrappers: HTMLDivElement[] = [];
+  for (let pageNum = 1; pageNum <= numPages; pageNum++) {
+    let wrapper = pagesContainer.querySelector<HTMLDivElement>(`#pdf-page-${pageNum}`);
+    if (!wrapper) {
+      wrapper = pagesContainer.ownerDocument.createElement('div');
+      wrapper.id = `pdf-page-${pageNum}`;
+      wrapper.className = 'pdf-page-wrapper';
+      pagesContainer.appendChild(wrapper);
+    }
+
+    if (wrapper.dataset) {
+      wrapper.dataset.pageNumber = String(pageNum);
+    }
+    wrapper.style.position = 'relative';
+
+    const dims = pageDimensions?.get(pageNum) ?? defaultDimensions;
+    const logicalWidth = dims.widthPt * scale;
+    const logicalHeight = dims.heightPt * scale;
+    wrapper.style.width = `${logicalWidth}px`;
+    wrapper.style.height = `${logicalHeight}px`;
+
+    const existingCanvas = wrapper.querySelector('canvas');
+    if (existingCanvas && existingCanvas.style.position !== 'absolute') {
+      existingCanvas.style.width = `${logicalWidth}px`;
+      existingCanvas.style.height = `${logicalHeight}px`;
+    }
+
+    orderedWrappers.push(wrapper);
+  }
+
+  return orderedWrappers;
 }
 
 function isCancellationError(error: unknown): boolean {
@@ -551,6 +844,202 @@ export async function renderPageAnnotationLayer(
 }
 
 /**
+ * Renders a single PDF page into an attached staging canvas underneath any
+ * existing canvas, swaps atomically, releases the replaced canvas backing store,
+ * and updates optional TextLayer / AnnotationLayer overlays.
+ */
+export async function renderSinglePdfPage(
+  options: RenderSinglePageOptions
+): Promise<RenderSinglePageOutcome> {
+  const {
+    pdfDoc,
+    pagesContainer,
+    pageNum,
+    scale,
+    pixelRatio,
+    isCancelled,
+    onPageDimensions,
+    onFirstPageDimensions,
+    registerRenderTask,
+    unregisterRenderTask,
+    createCanvas = () => document.createElement('canvas'),
+    enableTextLayer = false,
+    registerTextLayerTask,
+    unregisterTextLayerTask,
+    createTextLayer,
+    enableAnnotationLayer = false,
+    linkService,
+    linkTitlePrefix,
+    createAnnotationLayer,
+  } = options;
+
+  if (isCancelled()) {
+    return { success: false, cancelled: true };
+  }
+
+  const effectivePixelRatio = getCappedPixelRatio(pixelRatio);
+  let stagingCanvas: HTMLCanvasElement | null = null;
+  let renderTask: pdfjsLib.RenderTask | null = null;
+  let wrapper: HTMLDivElement | null = null;
+  let currentCanvas: HTMLCanvasElement | null = null;
+  let previousCurrentCanvasPosition = '';
+  let previousCurrentCanvasZIndex = '';
+
+  try {
+    const page = await pdfDoc.getPage(pageNum);
+    if (isCancelled()) {
+      return { success: false, cancelled: true };
+    }
+
+    const unscaledViewport = page.getViewport({ scale: 1.0 });
+    onPageDimensions?.(pageNum, unscaledViewport.width, unscaledViewport.height);
+    if (pageNum === 1 && onFirstPageDimensions) {
+      onFirstPageDimensions(unscaledViewport.width, unscaledViewport.height);
+    }
+
+    const viewport = page.getViewport({ scale: scale * effectivePixelRatio });
+    const logicalWidth = viewport.width / effectivePixelRatio;
+    const logicalHeight = viewport.height / effectivePixelRatio;
+
+    wrapper = pagesContainer.querySelector<HTMLDivElement>(`#pdf-page-${pageNum}`);
+    if (!wrapper) {
+      wrapper = pagesContainer.ownerDocument.createElement('div');
+      wrapper.id = `pdf-page-${pageNum}`;
+      wrapper.className = 'pdf-page-wrapper';
+      if (wrapper.dataset) {
+        wrapper.dataset.pageNumber = String(pageNum);
+      }
+      pagesContainer.appendChild(wrapper);
+    }
+
+    currentCanvas = wrapper.querySelector('canvas');
+    if (!currentCanvas) {
+      wrapper.style.width = `${logicalWidth}px`;
+      wrapper.style.height = `${logicalHeight}px`;
+    } else {
+      previousCurrentCanvasPosition = currentCanvas.style.position;
+      previousCurrentCanvasZIndex = currentCanvas.style.zIndex;
+      currentCanvas.style.position = 'relative';
+      currentCanvas.style.zIndex = '1';
+    }
+    wrapper.style.position = 'relative';
+
+    stagingCanvas = createCanvas();
+    stagingCanvas.width = Math.ceil(viewport.width);
+    stagingCanvas.height = Math.ceil(viewport.height);
+    stagingCanvas.style.width = `${logicalWidth}px`;
+    stagingCanvas.style.height = `${logicalHeight}px`;
+    stagingCanvas.style.position = 'absolute';
+    stagingCanvas.style.left = '0';
+    stagingCanvas.style.top = '0';
+    stagingCanvas.style.zIndex = currentCanvas ? '0' : '';
+    stagingCanvas.style.visibility = 'visible';
+    wrapper.appendChild(stagingCanvas);
+
+    const context = stagingCanvas.getContext('2d', { alpha: false });
+    if (!context) {
+      throw new Error(`Failed to obtain 2D context for page ${pageNum}`);
+    }
+
+    context.fillStyle = '#FFFFFF';
+    context.fillRect(0, 0, stagingCanvas.width, stagingCanvas.height);
+
+    renderTask = page.render({ canvasContext: context, viewport });
+    registerRenderTask?.(renderTask);
+    await renderTask.promise;
+
+    if (isCancelled()) {
+      releaseCanvasBackingStore(stagingCanvas);
+      if (currentCanvas) {
+        currentCanvas.style.position = previousCurrentCanvasPosition;
+        currentCanvas.style.zIndex = previousCurrentCanvasZIndex;
+      }
+      return { success: false, cancelled: true };
+    }
+
+    stagingCanvas.style.position = 'static';
+    stagingCanvas.style.left = '';
+    stagingCanvas.style.top = '';
+    stagingCanvas.style.zIndex = '';
+    stagingCanvas.style.visibility = 'visible';
+    wrapper.style.width = `${logicalWidth}px`;
+    wrapper.style.height = `${logicalHeight}px`;
+
+    if (currentCanvas) {
+      wrapper.replaceChild(stagingCanvas, currentCanvas);
+      currentCanvas.width = 0;
+      currentCanvas.height = 0;
+    }
+
+    if (enableTextLayer) {
+      try {
+        const textOutcome = await renderPageTextLayer({
+          page,
+          wrapper,
+          scale,
+          isCancelled,
+          registerTextLayerTask,
+          unregisterTextLayerTask,
+          createTextLayer,
+        });
+        if (textOutcome.cancelled || isCancelled()) {
+          return { success: false, cancelled: true };
+        }
+      } catch (textError: unknown) {
+        if (isCancelled() || isCancellationError(textError)) {
+          return { success: false, cancelled: true };
+        }
+        console.warn(`Failed to render text layer for page ${pageNum}:`, textError);
+      }
+    }
+
+    if (enableAnnotationLayer && linkService) {
+      try {
+        const annotationOutcome = await renderPageAnnotationLayer({
+          page,
+          wrapper,
+          scale,
+          isCancelled,
+          linkService,
+          linkTitlePrefix,
+          createAnnotationLayer,
+        });
+        if (annotationOutcome.cancelled || isCancelled()) {
+          return { success: false, cancelled: true };
+        }
+      } catch (annotationError: unknown) {
+        if (isCancelled() || isCancellationError(annotationError)) {
+          return { success: false, cancelled: true };
+        }
+        console.warn(`Failed to render annotation layer for page ${pageNum}:`, annotationError);
+      }
+    }
+
+    return {
+      success: true,
+      cancelled: false,
+      widthPt: unscaledViewport.width,
+      heightPt: unscaledViewport.height,
+    };
+  } catch (error: unknown) {
+    releaseCanvasBackingStore(stagingCanvas);
+    if (currentCanvas) {
+      currentCanvas.style.position = previousCurrentCanvasPosition;
+      currentCanvas.style.zIndex = previousCurrentCanvasZIndex;
+    }
+    const isRenderCancellation = isCancelled() || isCancellationError(error);
+    if (isRenderCancellation) {
+      return { success: false, cancelled: true };
+    }
+    return { success: false, cancelled: false, error };
+  } finally {
+    if (renderTask) {
+      unregisterRenderTask?.(renderTask);
+    }
+  }
+}
+
+/**
  * Renders pages in order and commits each finished page before starting the next.
  * An attached staging canvas renders underneath the current page until it is
  * complete, while bounding extra canvas memory to one page.
@@ -567,7 +1056,7 @@ export async function renderPdfPagesSequentially(
     onFirstPageDimensions,
     registerRenderTask,
     unregisterRenderTask,
-    createCanvas = () => document.createElement('canvas'),
+    createCanvas,
     enableTextLayer = false,
     registerTextLayerTask,
     unregisterTextLayerTask,
@@ -581,162 +1070,35 @@ export async function renderPdfPagesSequentially(
   let renderedPages = 0;
 
   for (let pageNum = 1; pageNum <= pdfDoc.numPages; pageNum++) {
-    if (isCancelled()) {
+    const outcome = await renderSinglePdfPage({
+      pdfDoc,
+      pagesContainer,
+      pageNum,
+      scale,
+      pixelRatio,
+      isCancelled,
+      onFirstPageDimensions,
+      registerRenderTask,
+      unregisterRenderTask,
+      createCanvas,
+      enableTextLayer,
+      registerTextLayerTask,
+      unregisterTextLayerTask,
+      createTextLayer,
+      enableAnnotationLayer,
+      linkService,
+      linkTitlePrefix,
+      createAnnotationLayer,
+    });
+
+    if (outcome.cancelled) {
       return { success: false, cancelled: true, renderedPages };
     }
-
-    let stagingCanvas: HTMLCanvasElement | null = null;
-    let renderTask: pdfjsLib.RenderTask | null = null;
-    let wrapper: HTMLDivElement | null = null;
-    let currentCanvas: HTMLCanvasElement | null = null;
-    let previousCurrentCanvasPosition = '';
-    let previousCurrentCanvasZIndex = '';
-
-    try {
-      const page = await pdfDoc.getPage(pageNum);
-      if (isCancelled()) {
-        return { success: false, cancelled: true, renderedPages };
-      }
-
-      if (pageNum === 1 && onFirstPageDimensions) {
-        const unscaledViewport = page.getViewport({ scale: 1.0 });
-        onFirstPageDimensions(unscaledViewport.width, unscaledViewport.height);
-      }
-
-      const viewport = page.getViewport({ scale: scale * pixelRatio });
-      const logicalWidth = viewport.width / pixelRatio;
-      const logicalHeight = viewport.height / pixelRatio;
-
-      wrapper = pagesContainer.querySelector<HTMLDivElement>(`#pdf-page-${pageNum}`);
-      if (!wrapper) {
-        wrapper = pagesContainer.ownerDocument.createElement('div');
-        wrapper.id = `pdf-page-${pageNum}`;
-        wrapper.className = 'pdf-page-wrapper';
-        pagesContainer.appendChild(wrapper);
-      }
-
-      currentCanvas = wrapper.querySelector('canvas');
-      if (!currentCanvas) {
-        wrapper.style.width = `${logicalWidth}px`;
-        wrapper.style.height = `${logicalHeight}px`;
-      } else {
-        previousCurrentCanvasPosition = currentCanvas.style.position;
-        previousCurrentCanvasZIndex = currentCanvas.style.zIndex;
-        currentCanvas.style.position = 'relative';
-        currentCanvas.style.zIndex = '1';
-      }
-      wrapper.style.position = 'relative';
-
-      stagingCanvas = createCanvas();
-      stagingCanvas.width = Math.ceil(viewport.width);
-      stagingCanvas.height = Math.ceil(viewport.height);
-      stagingCanvas.style.width = `${logicalWidth}px`;
-      stagingCanvas.style.height = `${logicalHeight}px`;
-      stagingCanvas.style.position = 'absolute';
-      stagingCanvas.style.left = '0';
-      stagingCanvas.style.top = '0';
-      stagingCanvas.style.zIndex = currentCanvas ? '0' : '';
-      stagingCanvas.style.visibility = 'visible';
-      wrapper.appendChild(stagingCanvas);
-
-      const context = stagingCanvas.getContext('2d', { alpha: false });
-      if (!context) {
-        throw new Error(`Failed to obtain 2D context for page ${pageNum}`);
-      }
-
-      context.fillStyle = '#FFFFFF';
-      context.fillRect(0, 0, stagingCanvas.width, stagingCanvas.height);
-
-      renderTask = page.render({ canvasContext: context, viewport });
-      registerRenderTask?.(renderTask);
-      await renderTask.promise;
-
-      if (isCancelled()) {
-        stagingCanvas.remove();
-        if (currentCanvas) {
-          currentCanvas.style.position = previousCurrentCanvasPosition;
-          currentCanvas.style.zIndex = previousCurrentCanvasZIndex;
-        }
-        return { success: false, cancelled: true, renderedPages };
-      }
-
-      stagingCanvas.style.position = 'static';
-      stagingCanvas.style.left = '';
-      stagingCanvas.style.top = '';
-      stagingCanvas.style.zIndex = '';
-      stagingCanvas.style.visibility = 'visible';
-      wrapper.style.width = `${logicalWidth}px`;
-      wrapper.style.height = `${logicalHeight}px`;
-
-      if (currentCanvas) {
-        wrapper.replaceChild(stagingCanvas, currentCanvas);
-      }
-
-      if (enableTextLayer) {
-        try {
-          const textOutcome = await renderPageTextLayer({
-            page,
-            wrapper,
-            scale,
-            isCancelled,
-            registerTextLayerTask,
-            unregisterTextLayerTask,
-            createTextLayer,
-          });
-          if (textOutcome.cancelled || isCancelled()) {
-            return { success: false, cancelled: true, renderedPages };
-          }
-        } catch (textError: unknown) {
-          if (isCancelled() || isCancellationError(textError)) {
-            return { success: false, cancelled: true, renderedPages };
-          }
-          console.warn(`Failed to render text layer for page ${pageNum}:`, textError);
-        }
-      }
-
-      if (enableAnnotationLayer && linkService) {
-        try {
-          const annotationOutcome = await renderPageAnnotationLayer({
-            page,
-            wrapper,
-            scale,
-            isCancelled,
-            linkService,
-            linkTitlePrefix,
-            createAnnotationLayer,
-          });
-          if (annotationOutcome.cancelled || isCancelled()) {
-            return { success: false, cancelled: true, renderedPages };
-          }
-        } catch (annotationError: unknown) {
-          if (isCancelled() || isCancellationError(annotationError)) {
-            return { success: false, cancelled: true, renderedPages };
-          }
-          console.warn(`Failed to render annotation layer for page ${pageNum}:`, annotationError);
-        }
-      }
-
-      renderedPages++;
-    } catch (error: unknown) {
-      stagingCanvas?.remove();
-      if (currentCanvas) {
-        currentCanvas.style.position = previousCurrentCanvasPosition;
-        currentCanvas.style.zIndex = previousCurrentCanvasZIndex;
-      }
-      const isRenderCancellation =
-        isCancelled() ||
-        isCancellationError(error);
-
-      if (isRenderCancellation) {
-        return { success: false, cancelled: true, renderedPages };
-      }
-
-      return { success: false, cancelled: false, error, renderedPages };
-    } finally {
-      if (renderTask) {
-        unregisterRenderTask?.(renderTask);
-      }
+    if (!outcome.success) {
+      return { success: false, cancelled: false, error: outcome.error, renderedPages };
     }
+
+    renderedPages++;
   }
 
   if (isCancelled()) {
@@ -747,10 +1109,261 @@ export async function renderPdfPagesSequentially(
   wrappers.forEach((pageWrapper) => {
     const match = pageWrapper.id.match(/^pdf-page-(\d+)$/);
     if (match && Number(match[1]) > pdfDoc.numPages) {
+      releasePdfPageContent(pageWrapper);
       pageWrapper.remove();
     }
   });
 
   pagesContainer.style.transform = 'none';
   return { success: true, cancelled: false, renderedPages };
+}
+
+/**
+ * Creates a single-flight virtualized page scheduler that renders visible pages
+ * and a bounded neighbor buffer in priority order while evicting off-window
+ * canvas backing stores and layers.
+ */
+export function createVirtualizedPdfRenderer(
+  options: VirtualizedPdfRendererOptions
+): VirtualizedPdfRenderer {
+  const {
+    pagesContainer,
+    renderBuffer = DEFAULT_VIRTUAL_RENDER_BUFFER,
+    evictBuffer = DEFAULT_VIRTUAL_EVICT_BUFFER,
+    createCanvas,
+    createTextLayer,
+    createAnnotationLayer,
+    canEvictPage,
+    onPageDimensions,
+    onFirstPageDimensions,
+    onPageRendered,
+    onError,
+    onWindowSettled,
+  } = options;
+
+  let activeConfig: (VirtualizedPdfRenderConfig & { pixelRatio: number }) | null = null;
+  let configSeq = 0;
+  let visiblePages = new Set<number>();
+  let fallbackPage = 1;
+  const renderedKeys = new Map<number, string>();
+  const activeTasks = new Set<{ cancel: () => void }>();
+  let activePageNum: number | null = null;
+  let activePageCancel: (() => void) | null = null;
+  let loopPromise: Promise<void> | null = null;
+  let pendingReconcile = false;
+  let settledForSeq = -1;
+
+  const buildTargetKey = (config: VirtualizedPdfRenderConfig & { pixelRatio: number }): string =>
+    `${config.docToken}:${config.scale}:${config.pixelRatio}`;
+
+  const cancelInFlight = () => {
+    configSeq++;
+    activePageCancel?.();
+    activePageCancel = null;
+    for (const task of Array.from(activeTasks)) {
+      try {
+        task.cancel();
+      } catch {
+        // Task may already be finished
+      }
+    }
+    activeTasks.clear();
+    activePageNum = null;
+  };
+
+  const evictOffWindowPages = (config: VirtualizedPdfRenderConfig & { pixelRatio: number }) => {
+    const targetKey = buildTargetKey(config);
+    const windowState = computeVirtualPageWindow({
+      visiblePages,
+      numPages: config.pdfDoc.numPages,
+      renderBuffer,
+      evictBuffer,
+      fallbackPage,
+    });
+
+    for (const pageNum of windowState.evictPages) {
+      const wrapper = pagesContainer.querySelector<HTMLDivElement>(`#pdf-page-${pageNum}`);
+      if (!wrapper) {
+        renderedKeys.delete(pageNum);
+        continue;
+      }
+
+      if (canEvictPage && !canEvictPage(pageNum, wrapper)) {
+        continue;
+      }
+
+      const hadRendered = renderedKeys.has(pageNum);
+      const released = releasePdfPageContent(wrapper);
+      if (hadRendered || released) {
+        renderedKeys.delete(pageNum);
+      }
+    }
+
+    for (const pageNum of Array.from(renderedKeys.keys())) {
+      if (pageNum > config.pdfDoc.numPages) {
+        renderedKeys.delete(pageNum);
+      }
+    }
+
+    // Abort an off-window render immediately so newly visible pages take priority.
+    if (activePageNum !== null && !windowState.renderPages.includes(activePageNum)) {
+      activePageCancel?.();
+      activePageCancel = null;
+      for (const task of Array.from(activeTasks)) {
+        try {
+          task.cancel();
+        } catch {
+          // Task may already be finished
+        }
+      }
+      activeTasks.clear();
+      activePageNum = null;
+    }
+
+    return { windowState, targetKey };
+  };
+
+  const runLoop = async () => {
+    while (activeConfig) {
+      pendingReconcile = false;
+      const config = activeConfig;
+      const runSeq = configSeq;
+      const { windowState, targetKey } = evictOffWindowPages(config);
+
+      const nextPage = windowState.renderPages.find(
+        (pageNum) => renderedKeys.get(pageNum) !== targetKey,
+      );
+
+      if (nextPage === undefined) {
+        if (settledForSeq !== runSeq) {
+          settledForSeq = runSeq;
+          onWindowSettled?.();
+        }
+        if (pendingReconcile && activeConfig) {
+          continue;
+        }
+        break;
+      }
+
+      let pageAborted = false;
+      activePageNum = nextPage;
+      activePageCancel = () => {
+        pageAborted = true;
+      };
+
+      const isPageCancelled = () => pageAborted || configSeq !== runSeq || activeConfig !== config;
+
+      const outcome = await renderSinglePdfPage({
+        pdfDoc: config.pdfDoc,
+        pagesContainer,
+        pageNum: nextPage,
+        scale: config.scale,
+        pixelRatio: config.pixelRatio,
+        isCancelled: isPageCancelled,
+        onPageDimensions,
+        onFirstPageDimensions,
+        registerRenderTask: (task) => {
+          activeTasks.add(task);
+        },
+        unregisterRenderTask: (task) => {
+          activeTasks.delete(task);
+        },
+        createCanvas,
+        enableTextLayer: config.enableTextLayer ?? false,
+        registerTextLayerTask: (task) => {
+          activeTasks.add(task);
+        },
+        unregisterTextLayerTask: (task) => {
+          activeTasks.delete(task);
+        },
+        createTextLayer,
+        enableAnnotationLayer: config.enableAnnotationLayer ?? false,
+        linkService: config.linkService,
+        linkTitlePrefix: config.linkTitlePrefix,
+        createAnnotationLayer,
+      });
+
+      activePageNum = null;
+      activePageCancel = null;
+
+      if (outcome.cancelled || configSeq !== runSeq || activeConfig !== config) {
+        continue;
+      }
+
+      if (!outcome.success) {
+        onError?.(nextPage, outcome.error);
+        break;
+      }
+
+      renderedKeys.set(nextPage, targetKey);
+      const wrapper = pagesContainer.querySelector<HTMLDivElement>(`#pdf-page-${nextPage}`);
+      if (wrapper?.dataset) {
+        wrapper.dataset.pdfRenderedKey = targetKey;
+      }
+      onPageRendered?.(nextPage);
+    }
+  };
+
+  const ensureLoop = () => {
+    if (!activeConfig) return;
+    pendingReconcile = true;
+    evictOffWindowPages(activeConfig);
+    if (loopPromise) return;
+
+    const currentPromise = runLoop().finally(() => {
+      if (loopPromise === currentPromise) {
+        loopPromise = null;
+      }
+      if (pendingReconcile && activeConfig) {
+        ensureLoop();
+      }
+    });
+    loopPromise = currentPromise;
+  };
+
+  return {
+    configure(config: VirtualizedPdfRenderConfig) {
+      cancelInFlight();
+      activeConfig = {
+        ...config,
+        pixelRatio: getCappedPixelRatio(config.pixelRatio),
+      };
+    },
+    setVisiblePages(pages: Iterable<number>, nextFallbackPage?: number) {
+      visiblePages = new Set(pages);
+      if (typeof nextFallbackPage === 'number' && Number.isFinite(nextFallbackPage)) {
+        fallbackPage = Math.max(1, Math.floor(nextFallbackPage));
+      }
+      ensureLoop();
+    },
+    cancelActive() {
+      cancelInFlight();
+    },
+    clearAll(clearDom = false) {
+      activeConfig = null;
+      cancelInFlight();
+      renderedKeys.clear();
+      visiblePages.clear();
+      const wrappers = Array.from(
+        pagesContainer.querySelectorAll<HTMLDivElement>('.pdf-page-wrapper'),
+      );
+      for (const wrapper of wrappers) {
+        releasePdfPageContent(wrapper);
+        if (clearDom) {
+          wrapper.remove();
+        }
+      }
+      if (clearDom && 'innerHTML' in pagesContainer) {
+        pagesContainer.innerHTML = '';
+      }
+    },
+    async waitForIdle() {
+      while (loopPromise) {
+        await loopPromise;
+      }
+    },
+    getRenderedPages() {
+      return Array.from(renderedKeys.keys()).sort((a, b) => a - b);
+    },
+  };
 }

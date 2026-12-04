@@ -528,6 +528,8 @@ Tables are formatted using the professional \\texttt{booktabs} package with dist
 \\centering
 \\caption{Comprehensive comparison between typesetting engines in ScienceBatch.}
 \\label{tab:benchmarks}
+\\setlength{\\tabcolsep}{4pt}
+\\resizebox{\\textwidth}{!}{%
 \\begin{tabular}{lcccr}
 \\toprule
 \\textbf{Feature} & \\textbf{LaTeX (Tectonic)} & \\textbf{Typst (Rust)} & \\textbf{ScienceBatch VFS} & \\textbf{Speedup} \\\\
@@ -538,7 +540,8 @@ Mathematical Syntax & TeX Macro System & Modern Declarative & Unified Preview & 
 Graphics Support & PNG, JPEG, PDF & PNG, SVG, GIF & Base64 Inlined & Seamless \\\\
 Multi-File Resolver & \\texttt{\\textbackslash input}, \\texttt{\\textbackslash include} & \\texttt{\\#include} & Relative Resolver & Automatic \\\\
 \\bottomrule
-\\end{tabular}
+\\end{tabular}%
+}
 \\end{table}
 
 \\section{Graphics, Figures, and Multimedia Assets}
@@ -732,6 +735,8 @@ Las tablas se diseñan mediante el paquete profesional \\texttt{booktabs} con fi
 \\centering
 \\caption{Comparativa integral entre los motores tipográficos de ScienceBatch.}
 \\label{tab:benchmarks}
+\\setlength{\\tabcolsep}{4pt}
+\\resizebox{\\textwidth}{!}{%
 \\begin{tabular}{lcccr}
 \\toprule
 \\textbf{Característica} & \\textbf{LaTeX (Tectonic)} & \\textbf{Typst (Rust)} & \\textbf{ScienceBatch VFS} & \\textbf{Aceleración} \\\\
@@ -742,7 +747,8 @@ Sintaxis Matemática & Sistema de Macros TeX & Declarativa Moderna & Vista Previ
 Soporte Gráfico & PNG, JPEG, PDF & PNG, SVG, GIF & Embebido Base64 & Fluido \\\\
 Resolución Multiarchivo & \\texttt{\\textbackslash input}, \\texttt{\\textbackslash include} & \\texttt{\\#include} & Resolutor Relativo & Automática \\\\
 \\bottomrule
-\\end{tabular}
+\\end{tabular}%
+}
 \\end{table}
 
 \\section{Gráficos, Figuras y Recursos Multimedia}

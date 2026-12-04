@@ -23,10 +23,14 @@ import { ContextMenu, ContextMenuAction } from './ContextMenu';
 import { DiagnosticItem, PdfSourceMap } from '../types';
 import {
   createPdfLinkService,
+  createVirtualizedPdfRenderer,
+  ensurePdfPageWrappers,
+  getCappedPixelRatio,
   getPdfModifierLabel,
   handlePdfAnnotationLinkClickCapture,
-  renderPdfPagesSequentially,
   trackTextLayerSelection,
+  type PdfPageDimensions,
+  type VirtualizedPdfRenderer,
 } from './pdfRenderingHelpers';
 import {
   copySelectionInside,
@@ -44,6 +48,62 @@ import { clientPointToPdfPoint, findSourceLocation, type SourceHit } from './pdf
 
 // Configure pdfjs worker via Vite asset URL loader
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorker;
+
+const DEFAULT_PAGE_DIMENSIONS: PdfPageDimensions = {
+  widthPt: 595.28,
+  heightPt: 841.89,
+};
+
+function parsePdfPageNumber(element: Element): number | null {
+  const attr = element.getAttribute('data-page-number');
+  if (attr) {
+    const parsed = Number(attr);
+    if (Number.isInteger(parsed) && parsed >= 1) return parsed;
+  }
+  const match = element.id.match(/^pdf-page-(\d+)$/);
+  if (match) {
+    const parsed = Number(match[1]);
+    if (Number.isInteger(parsed) && parsed >= 1) return parsed;
+  }
+  return null;
+}
+
+function collectVisiblePageNumbers(
+  container: HTMLElement,
+  pagesContainer: HTMLElement,
+): number[] {
+  const containerRect = container.getBoundingClientRect();
+  const wrappers = pagesContainer.querySelectorAll<HTMLElement>('.pdf-page-wrapper');
+  const visible: number[] = [];
+
+  wrappers.forEach((wrapper) => {
+    const pageNum = parsePdfPageNumber(wrapper);
+    if (!pageNum) return;
+    const rect = wrapper.getBoundingClientRect();
+    if (rect.bottom >= containerRect.top && rect.top <= containerRect.bottom) {
+      visible.push(pageNum);
+    }
+  });
+
+  return visible;
+}
+
+function wrapperHasActiveSelection(wrapper: HTMLElement): boolean {
+  if (typeof window === 'undefined') return false;
+  const selection = window.getSelection();
+  if (!selection || selection.isCollapsed || selection.rangeCount === 0) {
+    return false;
+  }
+  if (selection.toString().length === 0) {
+    return false;
+  }
+  const anchor = selection.anchorNode;
+  const focus = selection.focusNode;
+  return Boolean(
+    (anchor && wrapper.contains(anchor)) ||
+    (focus && wrapper.contains(focus)),
+  );
+}
 
 interface PdfViewProps {
   pdfBytes: Uint8Array | null;
@@ -106,13 +166,24 @@ export const PdfView: React.FC<PdfViewProps> = ({
 
   const pdfDocRef = useRef<pdfjsLib.PDFDocumentProxy | null>(null);
   const loadingTaskRef = useRef<pdfjsLib.PDFDocumentLoadingTask | null>(null);
-  const renderTasksRef = useRef<Array<{ cancel: () => void }>>([]);
-  const renderSeqRef = useRef<number>(0);
+  const docTokenRef = useRef<number>(0);
+  const dimensionHydrationSeqRef = useRef<number>(0);
+  const pageDimensionsRef = useRef<Map<number, PdfPageDimensions>>(new Map());
+  const defaultPageDimsRef = useRef<PdfPageDimensions>(DEFAULT_PAGE_DIMENSIONS);
+  const visiblePagesRef = useRef<Set<number>>(new Set());
+  const intersectionObserverRef = useRef<IntersectionObserver | null>(null);
+  const virtualRendererRef = useRef<VirtualizedPdfRenderer | null>(null);
+  const virtualRendererContainerRef = useRef<HTMLElement | null>(null);
   const contextMenuSeqRef = useRef<number>(0);
   const bypassLinkModifierRef = useRef<boolean>(false);
   const textSelectionCleanupRef = useRef<(() => void) | null>(null);
   const scrollPositionRef = useRef<number>(0);
+  const scrollLeftRef = useRef<number>(0);
   const scrollRafRef = useRef<number | null>(null);
+  const currentPageRef = useRef<number>(1);
+  currentPageRef.current = currentPage;
+  const activeTabRef = useRef<'preview' | 'diagnostics'>(activeTab);
+  activeTabRef.current = activeTab;
 
   // Zoom ergonomics, focal tracking & HUD state
   const firstPageWidthRef = useRef<number>(595.28);
@@ -177,6 +248,7 @@ export const PdfView: React.FC<PdfViewProps> = ({
   const handleScroll = () => {
     if (containerRef.current) {
       scrollPositionRef.current = containerRef.current.scrollTop;
+      scrollLeftRef.current = containerRef.current.scrollLeft;
       if (scrollRafRef.current === null) {
         scrollRafRef.current = requestAnimationFrame(() => {
           scrollRafRef.current = null;
@@ -201,107 +273,235 @@ export const PdfView: React.FC<PdfViewProps> = ({
     pageEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }, []);
 
-  // Render all pages with current zoom scale
-  const renderPages = useCallback(async (pdfDoc: pdfjsLib.PDFDocumentProxy, scale: number) => {
-    if (!pagesContainerRef.current) return;
+  const openExternalUrlRef = useRef(openExternalUrl);
+  openExternalUrlRef.current = openExternalUrl;
+  const navigateToPageRef = useRef(navigateToPage);
+  navigateToPageRef.current = navigateToPage;
+  const updateCurrentPageRef = useRef(updateCurrentPage);
+  updateCurrentPageRef.current = updateCurrentPage;
+  const linkTitlePrefixRef = useRef('');
+  linkTitlePrefixRef.current = t('editor:pdf.linkTitlePrefix', { modifier: getPdfModifierLabel() });
 
-    // Assign a monotonically increasing sequence token for this render request
-    const currentSeq = ++renderSeqRef.current;
+  const getOrCreateVirtualRenderer = useCallback((pagesContainer: HTMLElement): VirtualizedPdfRenderer => {
+    if (virtualRendererRef.current && virtualRendererContainerRef.current === pagesContainer) {
+      return virtualRendererRef.current;
+    }
 
-    // Invalidate stale jobs immediately: cancel all currently in-flight PDF.js render tasks
-    renderTasksRef.current.forEach((task) => {
-      try {
-        task.cancel();
-      } catch {
-        // Task might already be finished
-      }
+    if (virtualRendererRef.current) {
+      virtualRendererRef.current.clearAll(false);
+    }
+
+    const renderer = createVirtualizedPdfRenderer({
+      pagesContainer,
+      canEvictPage: (_pageNum, wrapper) => !wrapperHasActiveSelection(wrapper),
+      onPageDimensions: (pageNum, widthPt, heightPt) => {
+        pageDimensionsRef.current.set(pageNum, { widthPt, heightPt });
+        if (pageNum === 1) {
+          firstPageWidthRef.current = widthPt;
+          defaultPageDimsRef.current = { widthPt, heightPt };
+        }
+      },
+      onFirstPageDimensions: (widthPt) => {
+        firstPageWidthRef.current = widthPt;
+      },
+      onPageRendered: () => {
+        setRenderError(null);
+      },
+      onError: (pageNum, error) => {
+        const msg = error instanceof Error ? error.message : String(error);
+        console.error(`Failed to render PDF page ${pageNum}:`, error);
+        setRenderError(msg);
+      },
     });
-    renderTasksRef.current = [];
 
-    const pixelRatio = window.devicePixelRatio || 1;
+    virtualRendererRef.current = renderer;
+    virtualRendererContainerRef.current = pagesContainer;
+    return renderer;
+  }, []);
 
+  const setupIntersectionObserver = useCallback((container: HTMLElement, pagesContainer: HTMLElement) => {
+    intersectionObserverRef.current?.disconnect();
+    intersectionObserverRef.current = null;
+
+    if (typeof IntersectionObserver === 'undefined') {
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        let changed = false;
+        for (const entry of entries) {
+          const pageNum = parsePdfPageNumber(entry.target);
+          if (!pageNum) continue;
+          if (entry.isIntersecting) {
+            if (!visiblePagesRef.current.has(pageNum)) {
+              visiblePagesRef.current.add(pageNum);
+              changed = true;
+            }
+          } else if (visiblePagesRef.current.has(pageNum)) {
+            visiblePagesRef.current.delete(pageNum);
+            changed = true;
+          }
+        }
+        if (changed) {
+          virtualRendererRef.current?.setVisiblePages(visiblePagesRef.current, currentPageRef.current);
+        }
+      },
+      {
+        root: container,
+        rootMargin: '0px',
+        threshold: [0, 0.01],
+      },
+    );
+
+    const wrappers = pagesContainer.querySelectorAll<HTMLElement>('.pdf-page-wrapper');
+    wrappers.forEach((wrapper) => observer.observe(wrapper));
+    intersectionObserverRef.current = observer;
+  }, []);
+
+  // Synchronize page placeholders, preserve scroll/zoom continuity, and schedule virtualized rendering
+  const syncAndScheduleVirtualRender = useCallback((
+    pdfDoc: pdfjsLib.PDFDocumentProxy,
+    scale: number,
+    options?: { isNewDocument?: boolean },
+  ) => {
+    const container = containerRef.current;
     const pagesContainer = pagesContainerRef.current;
-    if (!pagesContainer) return;
+    if (!container || !pagesContainer) return;
 
-    const linkTitlePrefix = t('editor:pdf.linkTitlePrefix', { modifier: getPdfModifierLabel() });
+    const pixelRatio = getCappedPixelRatio();
+    pagesContainer.style.transform = 'none';
+
+    ensurePdfPageWrappers({
+      pagesContainer,
+      numPages: pdfDoc.numPages,
+      scale,
+      pageDimensions: pageDimensionsRef.current,
+      defaultDimensions: defaultPageDimsRef.current,
+    });
+
+    // Apply targeted focal scroll, proportional zoom anchoring, or preserved scroll offset
+    if (targetScrollRef.current) {
+      const maxTop = Math.max(0, container.scrollHeight - container.clientHeight);
+      const maxLeft = Math.max(0, container.scrollWidth - container.clientWidth);
+      container.scrollLeft = Math.min(Math.max(0, targetScrollRef.current.left), maxLeft);
+      container.scrollTop = Math.min(Math.max(0, targetScrollRef.current.top), maxTop);
+      scrollPositionRef.current = container.scrollTop;
+      scrollLeftRef.current = container.scrollLeft;
+      targetScrollRef.current = null;
+    } else if (
+      !options?.isNewDocument &&
+      renderedZoomRef.current > 0 &&
+      renderedZoomRef.current !== scale &&
+      container.scrollTop > 0
+    ) {
+      const scaleRatio = scale / renderedZoomRef.current;
+      const centerY = container.clientHeight / 2;
+      const nextTop = Math.max(0, (container.scrollTop + centerY) * scaleRatio - centerY);
+      const maxTop = Math.max(0, container.scrollHeight - container.clientHeight);
+      container.scrollTop = Math.min(nextTop, maxTop);
+      scrollPositionRef.current = container.scrollTop;
+      if (container.scrollWidth > container.clientWidth && scrollLeftRef.current > 0) {
+        const centerX = container.clientWidth / 2;
+        const nextLeft = Math.max(0, (scrollLeftRef.current + centerX) * scaleRatio - centerX);
+        const maxLeft = Math.max(0, container.scrollWidth - container.clientWidth);
+        container.scrollLeft = Math.min(nextLeft, maxLeft);
+        scrollLeftRef.current = container.scrollLeft;
+      }
+    } else {
+      if (scrollPositionRef.current > 0) {
+        const maxTop = Math.max(0, container.scrollHeight - container.clientHeight);
+        container.scrollTop = Math.min(scrollPositionRef.current, maxTop);
+        scrollPositionRef.current = container.scrollTop;
+      }
+      if (scrollLeftRef.current > 0) {
+        const maxLeft = Math.max(0, container.scrollWidth - container.clientWidth);
+        container.scrollLeft = Math.min(scrollLeftRef.current, maxLeft);
+        scrollLeftRef.current = container.scrollLeft;
+      }
+    }
+
+    renderedZoomRef.current = scale;
+
+    const renderer = getOrCreateVirtualRenderer(pagesContainer);
+    setupIntersectionObserver(container, pagesContainer);
+
+    const initialVisible = collectVisiblePageNumbers(container, pagesContainer);
+    visiblePagesRef.current = new Set(initialVisible);
+
+    const linkTitlePrefix = linkTitlePrefixRef.current;
     const linkService = createPdfLinkService(pdfDoc, {
-      onExternalLink: openExternalUrl,
-      onInternalDestination: navigateToPage,
+      onExternalLink: (url) => openExternalUrlRef.current(url),
+      onInternalDestination: (pageNum) => navigateToPageRef.current(pageNum),
       linkTitlePrefix,
     });
 
-    const outcome = await renderPdfPagesSequentially({
+    renderer.configure({
       pdfDoc,
-      pagesContainer,
+      docToken: docTokenRef.current,
       scale,
       pixelRatio,
-      isCancelled: () => renderSeqRef.current !== currentSeq,
-      onFirstPageDimensions: (width) => {
-        firstPageWidthRef.current = width;
-      },
-      registerRenderTask: (task) => {
-        renderTasksRef.current.push(task);
-      },
-      unregisterRenderTask: (task) => {
-        renderTasksRef.current = renderTasksRef.current.filter((activeTask) => activeTask !== task);
-      },
       enableTextLayer: true,
-      registerTextLayerTask: (task) => {
-        renderTasksRef.current.push(task);
-      },
-      unregisterTextLayerTask: (task) => {
-        renderTasksRef.current = renderTasksRef.current.filter((activeTask) => activeTask !== task);
-      },
       enableAnnotationLayer: true,
       linkService,
       linkTitlePrefix,
     });
+    renderer.setVisiblePages(visiblePagesRef.current, currentPageRef.current);
+    updateCurrentPageRef.current();
+  }, [getOrCreateVirtualRenderer, setupIntersectionObserver]);
 
-    // Check if cancelled, superseded, document changed, or zoom drifted
-    if (
-      renderSeqRef.current !== currentSeq ||
-      outcome.cancelled ||
-      pdfDocRef.current !== pdfDoc ||
-      zoomRef.current !== scale
-    ) {
-      return;
-    }
-
-    if (!outcome.success) {
-      const msg = outcome.error instanceof Error ? outcome.error.message : String(outcome.error);
-      console.error(`Failed to render PDF pages after ${outcome.renderedPages} completed pages:`, outcome.error);
-      setRenderError(msg);
-      return;
-    }
-
-    // Clear renderError after a successful full-document render
-    setRenderError(null);
-
-    // Mark the scale that has now been fully drawn to the canvases
-    renderedZoomRef.current = scale;
-
-    // Restore preserved scroll position or apply targeted focal scroll position
-    if (renderSeqRef.current === currentSeq && containerRef.current) {
-      if (targetScrollRef.current) {
-        containerRef.current.scrollLeft = targetScrollRef.current.left;
-        containerRef.current.scrollTop = targetScrollRef.current.top;
-        scrollPositionRef.current = targetScrollRef.current.top;
-        targetScrollRef.current = null;
-      } else if (scrollPositionRef.current > 0) {
-        containerRef.current.scrollTop = scrollPositionRef.current;
+  const hydrateRemainingPageDimensions = useCallback(async (
+    pdfDoc: pdfjsLib.PDFDocumentProxy,
+    seq: number,
+  ) => {
+    for (let pageNum = 2; pageNum <= pdfDoc.numPages; pageNum++) {
+      if (dimensionHydrationSeqRef.current !== seq || pdfDocRef.current !== pdfDoc) {
+        return;
       }
-      updateCurrentPage();
+      if (pageDimensionsRef.current.has(pageNum)) {
+        continue;
+      }
+      try {
+        const page = await pdfDoc.getPage(pageNum);
+        if (dimensionHydrationSeqRef.current !== seq || pdfDocRef.current !== pdfDoc) {
+          return;
+        }
+        const unscaled = page.getViewport({ scale: 1.0 });
+        pageDimensionsRef.current.set(pageNum, {
+          widthPt: unscaled.width,
+          heightPt: unscaled.height,
+        });
+
+        const wrapper = pagesContainerRef.current?.querySelector<HTMLDivElement>(`#pdf-page-${pageNum}`);
+        if (wrapper) {
+          const currentScale = zoomRef.current;
+          const targetWidth = unscaled.width * currentScale;
+          const targetHeight = unscaled.height * currentScale;
+          const currentWidth = Number.parseFloat(wrapper.style.width || '0');
+          const currentHeight = Number.parseFloat(wrapper.style.height || '0');
+          if (Math.abs(currentWidth - targetWidth) > 0.5 || Math.abs(currentHeight - targetHeight) > 0.5) {
+            wrapper.style.width = `${targetWidth}px`;
+            wrapper.style.height = `${targetHeight}px`;
+            const existingCanvas = wrapper.querySelector('canvas');
+            if (existingCanvas && existingCanvas.style.position !== 'absolute') {
+              existingCanvas.style.width = `${targetWidth}px`;
+              existingCanvas.style.height = `${targetHeight}px`;
+            }
+          }
+        }
+      } catch {
+        // Non-fatal metadata hydration failure; page renders still populate exact sizes
+      }
     }
-  }, [navigateToPage, openExternalUrl, t, updateCurrentPage]);
+  }, []);
 
   // Load PDF document ONLY when pdfBytes change
   useEffect(() => {
-    // Invalidate stale rendering sequences and cancel running tasks immediately
-    renderSeqRef.current++;
-    renderTasksRef.current.forEach((t) => {
-      try { t.cancel(); } catch {}
-    });
-    renderTasksRef.current = [];
+    docTokenRef.current++;
+    dimensionHydrationSeqRef.current++;
+    const hydrationSeq = dimensionHydrationSeqRef.current;
+
+    virtualRendererRef.current?.cancelActive();
 
     // Destroy previous loading task if one was in-flight
     if (loadingTaskRef.current) {
@@ -317,6 +517,10 @@ export const PdfView: React.FC<PdfViewProps> = ({
       setCurrentPage(1);
       setIsLoadingPdf(false);
       setRenderError(null);
+      pageDimensionsRef.current.clear();
+      intersectionObserverRef.current?.disconnect();
+      intersectionObserverRef.current = null;
+      virtualRendererRef.current?.clearAll(true);
       if (pagesContainerRef.current) {
         pagesContainerRef.current.innerHTML = '';
       }
@@ -329,6 +533,7 @@ export const PdfView: React.FC<PdfViewProps> = ({
 
     if (containerRef.current) {
       scrollPositionRef.current = containerRef.current.scrollTop;
+      scrollLeftRef.current = containerRef.current.scrollLeft;
     }
 
     const loadPdf = async () => {
@@ -351,11 +556,25 @@ export const PdfView: React.FC<PdfViewProps> = ({
         }
 
         pdfDocRef.current = pdfDoc;
+        pageDimensionsRef.current.clear();
+
+        if (pdfDoc.numPages > 0) {
+          const firstPage = await pdfDoc.getPage(1);
+          if (!isSubscribed) return;
+          const unscaledFirst = firstPage.getViewport({ scale: 1.0 });
+          const firstDims = { widthPt: unscaledFirst.width, heightPt: unscaledFirst.height };
+          pageDimensionsRef.current.set(1, firstDims);
+          firstPageWidthRef.current = firstDims.widthPt;
+          defaultPageDimsRef.current = firstDims;
+        }
+
         setNumPages(pdfDoc.numPages);
 
-        // Render at latest zoom for loaded documents
-        const targetZoom = zoomRef.current;
-        await renderPages(pdfDoc, targetZoom);
+        if (activeTabRef.current === 'preview' && pagesContainerRef.current) {
+          syncAndScheduleVirtualRender(pdfDoc, zoomRef.current, { isNewDocument: true });
+          void hydrateRemainingPageDimensions(pdfDoc, hydrationSeq);
+          await virtualRendererRef.current?.waitForIdle();
+        }
       } catch (err: unknown) {
         if (!isSubscribed) return;
         const msg = err instanceof Error ? err.message : String(err);
@@ -368,33 +587,32 @@ export const PdfView: React.FC<PdfViewProps> = ({
       }
     };
 
-    loadPdf();
+    void loadPdf();
 
     return () => {
       isSubscribed = false;
-      renderSeqRef.current++;
-      renderTasksRef.current.forEach((t) => {
-        try { t.cancel(); } catch {}
-      });
-      renderTasksRef.current = [];
+      dimensionHydrationSeqRef.current++;
+      virtualRendererRef.current?.cancelActive();
       if (loadingTaskRef.current) {
         void loadingTaskRef.current.destroy().catch(() => {});
         loadingTaskRef.current = null;
       }
       pdfDocRef.current = null;
     };
-  }, [pdfBytes, renderPages]);
+  }, [pdfBytes, syncAndScheduleVirtualRender, hydrateRemainingPageDimensions]);
 
-  // Re-render pages smoothly when zoom or tab changes WITHOUT reloading the document
+  // Re-render visible window smoothly when zoom or tab changes WITHOUT reloading the document
   useEffect(() => {
-    // Invalidate stale jobs immediately on zoom/tab change before debounce timer
-    renderSeqRef.current++;
-    renderTasksRef.current.forEach((t) => {
-      try { t.cancel(); } catch {}
-    });
-    renderTasksRef.current = [];
+    virtualRendererRef.current?.cancelActive();
 
-    if (!pdfDocRef.current || !pdfBytes || activeTab !== 'preview') return;
+    if (activeTab !== 'preview') {
+      intersectionObserverRef.current?.disconnect();
+      intersectionObserverRef.current = null;
+      virtualRendererRef.current?.clearAll(false);
+      return;
+    }
+
+    if (!pdfDocRef.current || !pdfBytes) return;
 
     // If switching to preview tab and pagesContainer is unpopulated, render immediately
     const needsImmediateRender =
@@ -402,20 +620,20 @@ export const PdfView: React.FC<PdfViewProps> = ({
       pagesContainerRef.current.children.length === 0;
 
     if (needsImmediateRender) {
-      renderPages(pdfDocRef.current, zoomRef.current);
+      syncAndScheduleVirtualRender(pdfDocRef.current, zoomRef.current);
       return;
     }
 
     const timer = setTimeout(() => {
       if (pdfDocRef.current) {
-        renderPages(pdfDocRef.current, zoomRef.current);
+        syncAndScheduleVirtualRender(pdfDocRef.current, zoomRef.current);
       }
     }, 180);
 
     return () => {
       clearTimeout(timer);
     };
-  }, [zoom, activeTab, pdfBytes, renderPages]);
+  }, [zoom, activeTab, pdfBytes, syncAndScheduleVirtualRender]);
 
   // HUD badge visibility trigger
   const triggerHud = useCallback(() => {
@@ -445,11 +663,12 @@ export const PdfView: React.FC<PdfViewProps> = ({
       if (scrollRafRef.current !== null) {
         cancelAnimationFrame(scrollRafRef.current);
       }
-      renderSeqRef.current++;
-      renderTasksRef.current.forEach((t) => {
-        try { t.cancel(); } catch {}
-      });
-      renderTasksRef.current = [];
+      dimensionHydrationSeqRef.current++;
+      intersectionObserverRef.current?.disconnect();
+      intersectionObserverRef.current = null;
+      virtualRendererRef.current?.clearAll(true);
+      virtualRendererRef.current = null;
+      virtualRendererContainerRef.current = null;
       if (loadingTaskRef.current) {
         void loadingTaskRef.current.destroy().catch(() => {});
         loadingTaskRef.current = null;
@@ -458,16 +677,27 @@ export const PdfView: React.FC<PdfViewProps> = ({
     };
   }, []);
 
-  // Update current page on window or panel resize
+  // Update current page and visible render window on window or panel resize
   useEffect(() => {
     const handleResize = () => {
       updateCurrentPage();
+      if (containerRef.current && pagesContainerRef.current && virtualRendererRef.current) {
+        const visible = collectVisiblePageNumbers(containerRef.current, pagesContainerRef.current);
+        visiblePagesRef.current = new Set(visible);
+        virtualRendererRef.current.setVisiblePages(visiblePagesRef.current, currentPageRef.current);
+      }
     };
     window.addEventListener('resize', handleResize);
+    let resizeObserver: ResizeObserver | null = null;
+    if (activeTab === 'preview' && containerRef.current && typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(handleResize);
+      resizeObserver.observe(containerRef.current);
+    }
     return () => {
       window.removeEventListener('resize', handleResize);
+      resizeObserver?.disconnect();
     };
-  }, [updateCurrentPage]);
+  }, [activeTab, updateCurrentPage]);
 
   // Listen for toolbar 'Fit to Width' requests
   useEffect(() => {
@@ -555,6 +785,7 @@ export const PdfView: React.FC<PdfViewProps> = ({
       container.scrollLeft = Math.max(0, newScrollLeft);
       container.scrollTop = Math.max(0, newScrollTop);
       scrollPositionRef.current = Math.max(0, newScrollTop);
+      scrollLeftRef.current = Math.max(0, newScrollLeft);
 
       onZoomChange(newZoom);
     };
@@ -624,6 +855,7 @@ export const PdfView: React.FC<PdfViewProps> = ({
       container.scrollLeft = panStartRef.current.scrollLeft - dx;
       container.scrollTop = panStartRef.current.scrollTop - dy;
       scrollPositionRef.current = container.scrollTop;
+      scrollLeftRef.current = container.scrollLeft;
     };
 
     const handleMouseUp = () => {
@@ -755,7 +987,10 @@ export const PdfView: React.FC<PdfViewProps> = ({
 
     const wrapper = (e.target as HTMLElement | null)?.closest<HTMLElement>('.pdf-page-wrapper') ?? null;
     const match = wrapper?.id.match(/^pdf-page-(\d+)$/);
-    const canvas = wrapper?.querySelector<HTMLCanvasElement>('canvas') ?? null;
+    const canvas =
+      Array.from(wrapper?.querySelectorAll<HTMLCanvasElement>('canvas') ?? []).find(
+        (candidate) => candidate.style.position !== 'absolute',
+      ) ?? null;
     const pdfDoc = pdfDocRef.current;
     if (!wrapper || !match || !canvas || !pdfDoc) return;
 

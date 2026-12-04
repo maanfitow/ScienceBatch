@@ -13,6 +13,7 @@ import {
   imageElementToClipboardImage,
   shouldIgnorePdfShortcut,
 } from './pdfClipboard';
+import { getCappedPixelRatio } from './pdfRenderingHelpers';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorker;
 
@@ -105,7 +106,18 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
 
     let activeUrl: string | null = null;
     let cancelled = false;
+    let loadingTask: pdfjsLib.PDFDocumentLoadingTask | null = null;
+    let renderTask: pdfjsLib.RenderTask | null = null;
+    let renderTimer: ReturnType<typeof setTimeout> | null = null;
     setLoading(true);
+
+    const isPdfCancellationError = (err: unknown): boolean => {
+      if (!err || typeof err !== 'object' || !('name' in err)) {
+        return false;
+      }
+      const name = (err as { name: string }).name;
+      return name === 'AbortException' || name === 'RenderingCancelledException';
+    };
 
     const loadAsset = async () => {
       try {
@@ -116,10 +128,11 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
         setFileSizeBytes(uint8.byteLength);
 
         if (isPdf) {
-          const loadingTask = pdfjsLib.getDocument({
+          loadingTask = pdfjsLib.getDocument({
             data: uint8,
             cMapUrl: '/cmaps/',
             cMapPacked: true,
+            isOffscreenCanvasSupported: false,
           });
           const pdfDoc = await loadingTask.promise;
           if (cancelled) return;
@@ -135,21 +148,33 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
           });
 
           // Render first page to canvas with crisp DPI
-          setTimeout(async () => {
+          renderTimer = setTimeout(async () => {
             if (cancelled || !canvasRef.current) return;
             const canvas = canvasRef.current;
-            const pixelRatio = window.devicePixelRatio || 1;
+            const pixelRatio = getCappedPixelRatio();
             const fitScale = Math.min(620 / unscaledViewport.width, 380 / unscaledViewport.height, 2.0);
             const viewport = page.getViewport({ scale: fitScale * pixelRatio });
 
-            canvas.width = viewport.width;
-            canvas.height = viewport.height;
+            canvas.width = Math.ceil(viewport.width);
+            canvas.height = Math.ceil(viewport.height);
             canvas.style.width = `${viewport.width / pixelRatio}px`;
             canvas.style.height = `${viewport.height / pixelRatio}px`;
 
             const ctx = canvas.getContext('2d', { alpha: false });
             if (ctx) {
-              await page.render({ canvasContext: ctx, viewport }).promise;
+              ctx.fillStyle = '#FFFFFF';
+              ctx.fillRect(0, 0, canvas.width, canvas.height);
+              renderTask = page.render({ canvasContext: ctx, viewport });
+              try {
+                await renderTask.promise;
+              } catch (err) {
+                if (cancelled && isPdfCancellationError(err)) {
+                  return;
+                }
+                if (!cancelled) {
+                  toast.error(i18n.t('menu:imageViewerModal.loadPreviewError'), { description: String(err) });
+                }
+              }
             }
           }, 60);
         } else {
@@ -160,7 +185,12 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
           setImageUrl(activeUrl);
         }
       } catch (err) {
-        toast.error(i18n.t('menu:imageViewerModal.loadPreviewError'), { description: String(err) });
+        if (cancelled && isPdfCancellationError(err)) {
+          return;
+        }
+        if (!cancelled) {
+          toast.error(i18n.t('menu:imageViewerModal.loadPreviewError'), { description: String(err) });
+        }
       } finally {
         setLoading(false);
       }
@@ -170,6 +200,21 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
 
     return () => {
       cancelled = true;
+      if (renderTimer !== null) {
+        clearTimeout(renderTimer);
+      }
+      if (renderTask) {
+        try {
+          renderTask.cancel();
+        } catch {}
+      }
+      if (loadingTask) {
+        void loadingTask.destroy().catch(() => {});
+      }
+      if (canvasRef.current) {
+        canvasRef.current.width = 0;
+        canvasRef.current.height = 0;
+      }
       if (activeUrl) {
         URL.revokeObjectURL(activeUrl);
       }
