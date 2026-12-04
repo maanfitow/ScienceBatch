@@ -70,6 +70,10 @@ webkit2gtk = "2.0"
 gtk = "0.18"
 glib = "0.18"
 
+# Keep full file:line backtraces while cutting local crate debug artifact size and link time
+[profile.dev]
+debug = "line-tables-only"
+
 # Optimize external dependencies (Tectonic, Typst, ICU, HarfBuzz) in dev mode for fast PDF compilation
 # and strip heavy debug symbols to prevent multi-gigabyte target folder bloat
 [profile.dev.package."*"]

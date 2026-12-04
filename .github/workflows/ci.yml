@@ -5,23 +5,30 @@ on:
     branches:
       - develop
       - main
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
+      - '.gitignore'
+      - 'LICENSE'
   pull_request:
     branches:
       - develop
       - main
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
+      - '.gitignore'
+      - 'LICENSE'
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  ci:
-    name: CI (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-24.04
-            rust_target: x86_64-unknown-linux-gnu
-          - os: windows-latest
-            rust_target: x86_64-pc-windows-msvc
+  frontend:
+    name: Frontend & Scripts (Ubuntu)
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Checkout repository
@@ -38,10 +45,36 @@ jobs:
           node-version: '22'
           cache: 'pnpm'
 
+      - name: Install JavaScript dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: TypeScript type check
+        run: pnpm tsc --noEmit
+
+      - name: Build frontend
+        run: pnpm build
+
+      - name: Run frontend verification scripts
+        run: |
+          node scripts/test-i18n-parity.mjs
+          node scripts/test-writing-tools.mjs
+          node scripts/test-text-formatting.mjs
+          node scripts/test-typst-writing-tools.mjs
+          node scripts/test-pdf-rendering-helpers.mjs
+          node scripts/test-editor-clipboard.mjs
+
+  rust-ubuntu:
+    name: Rust Worker (Ubuntu)
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
       - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.rust_target }}
+          targets: x86_64-unknown-linux-gnu
 
       - name: Cache Rust build artifacts
         uses: Swatinem/rust-cache@v2
@@ -49,7 +82,6 @@ jobs:
           workspaces: src-tauri
 
       - name: Install Linux system dependencies
-        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y \
@@ -65,8 +97,39 @@ jobs:
             libssl-dev \
             pkg-config
 
+      - name: Ensure frontend dist directory for Tauri build script
+        run: mkdir -p dist
+
+      - name: Check Rust workspace
+        env:
+          TAURI_CONFIG: '{"bundle":{"externalBin":[]}}'
+        run: cargo check --manifest-path src-tauri/Cargo.toml
+
+      - name: Run Rust library tests
+        env:
+          TAURI_CONFIG: '{"bundle":{"externalBin":[]}}'
+        run: cargo test --manifest-path src-tauri/Cargo.toml --lib
+
+  rust-windows:
+    name: Rust Worker (Windows)
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci:windows')
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
       - name: Cache vcpkg packages (Windows)
-        if: runner.os == 'Windows'
         uses: actions/cache@v4
         with:
           path: |
@@ -75,7 +138,6 @@ jobs:
           key: ${{ runner.os }}-vcpkg-x64-windows-static-md-fontconfig-freetype-harfbuzz-graphite2-icu-v1
 
       - name: Setup vcpkg dependencies (Windows)
-        if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $vcpkgRoot = if ($env:VCPKG_INSTALLATION_ROOT) { $env:VCPKG_INSTALLATION_ROOT } else { "C:\vcpkg" }
@@ -95,14 +157,9 @@ jobs:
             "TECTONIC_DEP_BACKEND=vcpkg`nVCPKGRS_TRIPLET=x64-windows-static-md`nVCPKG_ROOT=$vcpkgRoot`n"
           )
 
-      - name: Install JavaScript dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: TypeScript type check
-        run: pnpm tsc --noEmit
-
-      - name: Build frontend
-        run: pnpm build
+      - name: Ensure frontend dist directory for Tauri build script
+        shell: pwsh
+        run: New-Item -ItemType Directory -Force -Path dist | Out-Null
 
       - name: Check Rust workspace
         env:
@@ -114,11 +171,3 @@ jobs:
           TAURI_CONFIG: '{"bundle":{"externalBin":[]}}'
           SCIENCEBATCH_WINDOWS_TEST_MANIFEST: '1'
         run: cargo test --manifest-path src-tauri/Cargo.toml --lib
-
-      - name: Run frontend verification scripts
-        run: |
-          node scripts/test-writing-tools.mjs
-          node scripts/test-text-formatting.mjs
-          node scripts/test-typst-writing-tools.mjs
-          node scripts/test-pdf-rendering-helpers.mjs
-          node scripts/test-editor-clipboard.mjs
