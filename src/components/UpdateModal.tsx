@@ -59,7 +59,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
 
   if (!isOpen) return null;
 
-  const currentVersion = updateResult?.currentVersion ?? '1.0.0-beta.1';
+  const currentVersion = updateResult?.currentVersion ?? '1.0.0-beta.2';
   const publishedDate = formatPublishedDate(updateResult?.publishedAt ?? null);
 
   const handleDownloadRelease = async () => {

@@ -1353,6 +1353,7 @@ fn verify_directory_owner(path: &Path, directory: &File) -> Result<(), Automatio
 }
 
 #[cfg(not(unix))]
+#[allow(dead_code)]
 fn verify_directory_owner(path: &Path, _directory: &File) -> Result<(), AutomationError> {
     let metadata = fs::symlink_metadata(path)
         .map_err(|error| AutomationError::new("cache.unavailable_offline", error.to_string(), 3))?;
@@ -1400,6 +1401,7 @@ fn same_directory(left: &fs::Metadata, right: &fs::Metadata) -> bool {
     left.dev() == right.dev() && left.ino() == right.ino()
 }
 
+#[cfg(unix)]
 fn lock_directory_until(directory: &File, deadline: Instant) -> Result<(), AutomationError> {
     loop {
         match directory.try_lock_exclusive() {

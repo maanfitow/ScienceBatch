@@ -1,7 +1,7 @@
 {
   "appName": "ScienceBatch",
   "appStudioName": "ScienceBatch Studio",
-  "appVersion": "ScienceBatch Studio v1.0.0-beta.1",
+  "appVersion": "ScienceBatch Studio v1.0.0-beta.2",
   "appWindowTitle": "ScienceBatch — Editor local de escritorio para LaTeX y Typst",
   "actions": {
     "save": "Guardar",

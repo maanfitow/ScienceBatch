@@ -1,6 +1,8 @@
 use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+#[cfg(target_os = "linux")]
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicU64, Ordering};
 use tauri::command;
 
 use crate::fs::project::{read_dir_recursive, validate_recent_paths as val_recent_paths};
@@ -566,6 +568,7 @@ pub fn open_external_url(url: String) -> Result<(), String> {
 const MIN_WEBVIEW_ZOOM: f64 = 0.75;
 const MAX_WEBVIEW_ZOOM: f64 = 1.75;
 static TARGET_WEBVIEW_ZOOM_BITS: AtomicU64 = AtomicU64::new(0x3ff0_0000_0000_0000); // 1.0_f64.to_bits()
+#[cfg(target_os = "linux")]
 static LINUX_ZOOM_GUARD_INSTALLED: AtomicBool = AtomicBool::new(false);
 
 /// Clamps the requested webview zoom factor to `[0.75, 1.75]`, falling back to `1.0` for non-finite inputs.
