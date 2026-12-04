@@ -138,7 +138,26 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Build Windows bundles (.exe, .msi)
-        run: pnpm tauri build --bundles "nsis,msi"
+        shell: pwsh
+        run: |
+          $tauriConfig = Get-Content -Raw "src-tauri/tauri.conf.json" | ConvertFrom-Json
+          $appVersion = [string]$tauriConfig.version
+          $isMsiCompatible = $false
+          if ($appVersion -match '^\d+\.\d+\.\d+(-(\d+))?$') {
+            if (-not $Matches[2] -or [int]$Matches[2] -le 65535) {
+              $isMsiCompatible = $true
+            }
+          }
+
+          if ($isMsiCompatible) {
+            [System.IO.File]::AppendAllText($env:GITHUB_ENV, "WINDOWS_BUILD_MSI=true`n")
+            pnpm tauri build --bundles "nsis,msi"
+          } else {
+            Write-Host "Skipping WiX MSI bundle for non-numeric pre-release version '$appVersion' (WiX ProductVersion only accepts numeric prerelease <= 65535); building NSIS + portable zip."
+            [System.IO.File]::AppendAllText($env:GITHUB_ENV, "WINDOWS_BUILD_MSI=false`n")
+            pnpm tauri build --bundles "nsis"
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Stage Windows installers and portable zip
         shell: pwsh
@@ -148,7 +167,13 @@ jobs:
           New-Item -ItemType Directory -Force -Path $releaseAssets, $portableStage | Out-Null
 
           Copy-Item -Path "src-tauri/target/release/bundle/nsis/*.exe" -Destination $releaseAssets -Force
-          Copy-Item -Path "src-tauri/target/release/bundle/msi/*.msi" -Destination $releaseAssets -Force
+          if ($env:WINDOWS_BUILD_MSI -eq "true") {
+            $msiFiles = Get-ChildItem -Path "src-tauri/target/release/bundle/msi" -Filter "*.msi" -ErrorAction Stop
+            if (-not $msiFiles) {
+              throw "Expected .msi bundle was not generated."
+            }
+            Copy-Item -Path $msiFiles.FullName -Destination $releaseAssets -Force
+          }
 
           Copy-Item -Path "src-tauri/target/release/sciencebatch.exe" -Destination $portableStage -Force
           Copy-Item -Path "src-tauri/target/release/sciencebatch-cli.exe" -Destination $portableStage -Force
