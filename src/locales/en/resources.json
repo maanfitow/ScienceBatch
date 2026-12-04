@@ -171,7 +171,7 @@
       "metadataAndFormats": "Metadata & formats",
       "summaryItem": "{{files}} · {{size}}",
       "sharedNote": "Shared across LaTeX projects. Files used by this project and built-in app resources are protected.",
-      "readOnlyNote": "Shared cache pruning is read-only on Windows in v0.1.0.",
+      "readOnlyNote": "Shared cache pruning is read-only on Windows in v1.0.0.",
       "filterAria": "Filter loaded files",
       "filterPlaceholder": "Filter cached paths…",
       "clearFilterAria": "Clear cache filter",

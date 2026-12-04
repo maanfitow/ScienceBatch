@@ -30,28 +30,26 @@ import {
 } from './resourceUtils';
 import './projectResources.css';
 
-interface ProjectResourcesDialogProps {
+export interface ProjectResourcesContentProps {
   resources: ResourcesModel;
   projectName: string;
   engine?: 'latex' | 'typst';
-  onClose: () => void;
+  onClose?: () => void;
   onRecompile?: () => void;
   onSelectLine?: (line: number, file?: string | null) => void;
+  embedded?: boolean;
 }
 
-export const ProjectResourcesDialog: React.FC<ProjectResourcesDialogProps> = ({
+export const ProjectResourcesContent: React.FC<ProjectResourcesContentProps> = ({
   resources,
   projectName,
   engine,
   onClose,
   onRecompile,
   onSelectLine,
+  embedded = false,
 }) => {
   const { t } = useTranslation(['resources', 'common']);
-  const dialogRef = useRef<HTMLElement>(null);
-  const closeButtonRef = useRef<HTMLButtonElement>(null);
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
 
   const [localTab, setLocalTab] = useState<'project' | 'cache'>('project');
   const [isInspectOpen, setIsInspectOpen] = useState(false);
@@ -59,6 +57,7 @@ export const ProjectResourcesDialog: React.FC<ProjectResourcesDialogProps> = ({
   const [selectedPaths, setSelectedPaths] = useState<string[]>([]);
   const [confirmRemoval, setConfirmRemoval] = useState(false);
 
+  const isActive = embedded || resources.isOpen;
   const activeTab = resources.modalTab ?? localTab;
   const setActiveTab = (tab: 'project' | 'cache') => {
     setLocalTab(tab);
@@ -66,14 +65,14 @@ export const ProjectResourcesDialog: React.FC<ProjectResourcesDialogProps> = ({
   };
 
   useEffect(() => {
-    if (!resources.isOpen) {
+    if (!isActive) {
       setLocalTab('project');
       setIsInspectOpen(false);
       setCacheFilter('');
       setSelectedPaths([]);
       setConfirmRemoval(false);
     }
-  }, [resources.isOpen]);
+  }, [isActive]);
 
   useEffect(() => {
     setSelectedPaths([]);
@@ -81,60 +80,8 @@ export const ProjectResourcesDialog: React.FC<ProjectResourcesDialogProps> = ({
   }, [resources.cachePage?.cacheDigest]);
 
   useEffect(() => {
-    if (!resources.isOpen) return;
-    const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    closeButtonRef.current?.focus();
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        onCloseRef.current();
-        return;
-      }
-      if (event.key !== 'Tab' || !dialogRef.current) return;
-      const focusable = Array.from(
-        dialogRef.current.querySelectorAll<HTMLElement>(
-          'a[href], button, input, select, textarea, summary, [tabindex], [contenteditable="true"]',
-        ),
-      ).filter(element => {
-        if (element.matches(':disabled') || element.tabIndex < 0 || element.closest('[inert], [aria-hidden="true"]')) {
-          return false;
-        }
-        const style = window.getComputedStyle(element);
-        return style.visibility !== 'hidden' && style.display !== 'none' && element.getClientRects().length > 0;
-      });
-      if (!focusable.length) return;
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      if (!dialogRef.current.contains(document.activeElement)) {
-        event.preventDefault();
-        (event.shiftKey ? last : first).focus();
-      } else if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
-      }
-    };
-
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('keydown', handleKeyDown);
-      const returnTarget = resources.focusReturnRef.current ?? previouslyFocused;
-      resources.focusReturnRef.current = null;
-      if (returnTarget?.isConnected) returnTarget.focus();
-      else {
-        Array.from(document.querySelectorAll<HTMLElement>('.menu-button'))
-          .find(button => button.dataset.menuId === 'tools')
-          ?.focus();
-      }
-    };
-  }, [resources.isOpen, resources.focusReturnRef]);
-
-  useEffect(() => {
     if (
-      resources.isOpen
+      isActive
       && activeTab === 'cache'
       && resources.isPlanFresh
       && !resources.cachePage
@@ -146,10 +93,10 @@ export const ProjectResourcesDialog: React.FC<ProjectResourcesDialogProps> = ({
     }
   }, [
     activeTab,
+    isActive,
     resources.cacheError,
     resources.cachePage,
     resources.isCachePageLoading,
-    resources.isOpen,
     resources.isPlanFresh,
     resources.isRemovingResources,
     resources.loadCachePage,
@@ -157,7 +104,7 @@ export const ProjectResourcesDialog: React.FC<ProjectResourcesDialogProps> = ({
 
   useEffect(() => {
     if (
-      resources.isOpen
+      isActive
       && activeTab === 'project'
       && isInspectOpen
       && resources.isPlanFresh
@@ -169,8 +116,8 @@ export const ProjectResourcesDialog: React.FC<ProjectResourcesDialogProps> = ({
     }
   }, [
     activeTab,
+    isActive,
     isInspectOpen,
-    resources.isOpen,
     resources.isPlanFresh,
     resources.isResourcePageLoading,
     resources.loadResourcePage,
@@ -180,7 +127,7 @@ export const ProjectResourcesDialog: React.FC<ProjectResourcesDialogProps> = ({
 
   const completedPaths = useMemo(() => new Set(resources.completedPaths), [resources.completedPaths]);
 
-  if (!resources.isOpen) return null;
+  if (!isActive) return null;
 
   const plan = resources.plan;
   const resolvedEngine = engine ?? plan?.engine ?? 'latex';
@@ -267,7 +214,7 @@ export const ProjectResourcesDialog: React.FC<ProjectResourcesDialogProps> = ({
 
   const onPrimary = () => {
     if (isTypst || (ready && !resources.error)) {
-      onClose();
+      onClose?.();
       return;
     }
     if (resources.error && resources.errorAction === 'prepare' && resources.isPlanFresh && canPrepare) {
@@ -284,8 +231,15 @@ export const ProjectResourcesDialog: React.FC<ProjectResourcesDialogProps> = ({
   const handleDownloadAndRecompile = async () => {
     const ok = await resources.prepare();
     if (ok) {
-      onClose();
+      onClose?.();
       onRecompile?.();
+    }
+  };
+
+  const handleJumpToLine = (line: number, file?: string | null) => {
+    onSelectLine?.(line, file);
+    if (embedded) {
+      onClose?.();
     }
   };
 
@@ -336,7 +290,7 @@ export const ProjectResourcesDialog: React.FC<ProjectResourcesDialogProps> = ({
           <button
             type="button"
             className="project-resources-jump-link"
-            onClick={() => onSelectLine(firstEvidence.line ?? 1, firstEvidence.file)}
+            onClick={() => handleJumpToLine(firstEvidence.line ?? 1, firstEvidence.file)}
             title={t('resources:common.jumpTo', { location: locationLabel })}
           >
             {locationLabel}
@@ -353,43 +307,30 @@ export const ProjectResourcesDialog: React.FC<ProjectResourcesDialogProps> = ({
     );
   };
 
-  return (
-    <div
-      className="project-resources-overlay"
-      onMouseDown={event => {
-        if (event.target === event.currentTarget) onClose();
-      }}
-    >
-      <section
-        className="project-resources-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="project-resources-title"
-        aria-describedby="project-resources-description"
-        ref={dialogRef}
-        tabIndex={-1}
-      >
-        <header className="project-resources-header">
-          <div className="project-resources-header-left">
-            <div className="project-resources-title-line">
-              <Package size={18} aria-hidden="true" />
-              <h2 id="project-resources-title">{t('resources:dialog.title')}</h2>
-              <span className={`project-resources-engine-pill is-${resolvedEngine}`}>
-                {resolvedEngine === 'typst' ? 'TYPST' : 'LATEX'}
-              </span>
-            </div>
-            <p id="project-resources-description">{projectName || t('resources:dialog.untitledProject')}</p>
+  const content = (
+    <>
+      <header className="project-resources-header">
+        <div className="project-resources-header-left">
+          <div className="project-resources-title-line">
+            <Package size={18} aria-hidden="true" />
+            <h2 id="project-resources-title">{t('resources:dialog.title')}</h2>
+            <span className={`project-resources-engine-pill is-${resolvedEngine}`}>
+              {resolvedEngine === 'typst' ? 'TYPST' : 'LATEX'}
+            </span>
           </div>
+          <p id="project-resources-description">{projectName || t('resources:dialog.untitledProject')}</p>
+        </div>
+        {!embedded && onClose && (
           <button
             type="button"
-            ref={closeButtonRef}
             className="project-resources-icon-button"
             aria-label={t('resources:dialog.closeAria')}
             onClick={onClose}
           >
             <X size={17} />
           </button>
-        </header>
+        )}
+      </header>
 
         <div className="project-resources-tabs" role="tablist" aria-label={t('resources:dialog.tabsAria')}>
           <button
@@ -643,7 +584,7 @@ export const ProjectResourcesDialog: React.FC<ProjectResourcesDialogProps> = ({
                                     <button
                                       type="button"
                                       className="project-resources-jump-link"
-                                      onClick={() => onSelectLine(item.line ?? 1, item.file)}
+                                      onClick={() => handleJumpToLine(item.line ?? 1, item.file)}
                                       title={t('resources:common.jumpTo', { location: locationLabel })}
                                     >
                                       {locationLabel}
@@ -700,38 +641,44 @@ export const ProjectResourcesDialog: React.FC<ProjectResourcesDialogProps> = ({
               </details>
             </div>
 
-            <footer className="project-resources-footer">
-              <button type="button" className="project-resources-secondary" onClick={onClose}>
-                {t('common:actions.close')}
-              </button>
-              {!resources.activeJobId && (
-                <div className="project-resources-footer-actions">
-                  {!isTypst && onRecompile && canPrepare && resources.recoveryPaths.length > 0 && (
-                    <button
-                      type="button"
-                      className="project-resources-secondary"
-                      onClick={() => void handleDownloadAndRecompile()}
-                    >
-                      <RefreshCw size={14} aria-hidden="true" />
-                      <span>{t('resources:dialog.downloadAndRecompile')}</span>
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className="project-resources-primary"
-                    onClick={onPrimary}
-                    disabled={primaryDisabled}
-                  >
-                    {!isTypst && (resources.isAnalyzing || !plan) ? (
-                      <Loader2 className="spin" size={15} aria-hidden="true" />
-                    ) : !isTypst && canPrepare ? (
-                      <Download size={15} aria-hidden="true" />
-                    ) : null}
-                    <span>{primaryLabel}</span>
+            {(!embedded || (!resources.activeJobId && !(isTypst || (ready && !resources.error)))) && (
+              <footer className="project-resources-footer">
+                {!embedded && onClose && (
+                  <button type="button" className="project-resources-secondary" onClick={onClose}>
+                    {t('common:actions.close')}
                   </button>
-                </div>
-              )}
-            </footer>
+                )}
+                {!resources.activeJobId && (
+                  <div className="project-resources-footer-actions">
+                    {!isTypst && onRecompile && canPrepare && resources.recoveryPaths.length > 0 && (
+                      <button
+                        type="button"
+                        className="project-resources-secondary"
+                        onClick={() => void handleDownloadAndRecompile()}
+                      >
+                        <RefreshCw size={14} aria-hidden="true" />
+                        <span>{t('resources:dialog.downloadAndRecompile')}</span>
+                      </button>
+                    )}
+                    {(!embedded || !(isTypst || (ready && !resources.error))) && (
+                      <button
+                        type="button"
+                        className="project-resources-primary"
+                        onClick={onPrimary}
+                        disabled={primaryDisabled}
+                      >
+                        {!isTypst && (resources.isAnalyzing || !plan) ? (
+                          <Loader2 className="spin" size={15} aria-hidden="true" />
+                        ) : !isTypst && canPrepare ? (
+                          <Download size={15} aria-hidden="true" />
+                        ) : null}
+                        <span>{primaryLabel}</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+              </footer>
+            )}
           </>
         ) : (
           <>
@@ -959,9 +906,11 @@ export const ProjectResourcesDialog: React.FC<ProjectResourcesDialogProps> = ({
                       )}
                   </span>
                   <div className="project-resources-footer-actions">
-                    <button type="button" className="project-resources-secondary" onClick={onClose}>
-                      {t('common:actions.done')}
-                    </button>
+                    {!embedded && onClose && (
+                      <button type="button" className="project-resources-secondary" onClick={onClose}>
+                        {t('common:actions.done')}
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="project-resources-cancel"
@@ -986,6 +935,112 @@ export const ProjectResourcesDialog: React.FC<ProjectResourcesDialogProps> = ({
             </footer>
           </>
         )}
+    </>
+  );
+
+  return embedded ? <div className="project-resources-embedded">{content}</div> : content;
+};
+
+export interface ProjectResourcesDialogProps {
+  resources: ResourcesModel;
+  projectName: string;
+  engine?: 'latex' | 'typst';
+  onClose: () => void;
+  onRecompile?: () => void;
+  onSelectLine?: (line: number, file?: string | null) => void;
+}
+
+export const ProjectResourcesDialog: React.FC<ProjectResourcesDialogProps> = ({
+  resources,
+  projectName,
+  engine,
+  onClose,
+  onRecompile,
+  onSelectLine,
+}) => {
+  const dialogRef = useRef<HTMLElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  useEffect(() => {
+    if (!resources.isOpen) return;
+    const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    dialogRef.current?.querySelector<HTMLButtonElement>('.project-resources-icon-button')?.focus();
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onCloseRef.current();
+        return;
+      }
+      if (event.key !== 'Tab' || !dialogRef.current) return;
+      const focusable = Array.from(
+        dialogRef.current.querySelectorAll<HTMLElement>(
+          'a[href], button, input, select, textarea, summary, [tabindex], [contenteditable="true"]',
+        ),
+      ).filter(element => {
+        if (element.matches(':disabled') || element.tabIndex < 0 || element.closest('[inert], [aria-hidden="true"]')) {
+          return false;
+        }
+        const style = window.getComputedStyle(element);
+        return style.visibility !== 'hidden' && style.display !== 'none' && element.getClientRects().length > 0;
+      });
+      if (!focusable.length) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (!dialogRef.current.contains(document.activeElement)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+      } else if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      const returnTarget = resources.focusReturnRef.current ?? previouslyFocused;
+      resources.focusReturnRef.current = null;
+      if (returnTarget?.isConnected) returnTarget.focus();
+      else {
+        Array.from(document.querySelectorAll<HTMLElement>('.menu-button'))
+          .find(button => button.dataset.menuId === 'tools')
+          ?.focus();
+      }
+    };
+  }, [resources.isOpen, resources.focusReturnRef]);
+
+  if (!resources.isOpen) return null;
+
+  return (
+    <div
+      className="project-resources-overlay"
+      onMouseDown={event => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <section
+        className="project-resources-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="project-resources-title"
+        aria-describedby="project-resources-description"
+        ref={dialogRef}
+        tabIndex={-1}
+      >
+        <ProjectResourcesContent
+          resources={resources}
+          projectName={projectName}
+          engine={engine}
+          onClose={onClose}
+          onRecompile={onRecompile}
+          onSelectLine={onSelectLine}
+          embedded={false}
+        />
       </section>
     </div>
   );

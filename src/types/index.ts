@@ -6,3 +6,4 @@ export * from './sidebar';
 export * from './git';
 export * from './workspace';
 export * from './projectResources';
+export * from './settings';

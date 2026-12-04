@@ -13,9 +13,8 @@ import { WelcomeScreen } from './components/WelcomeScreen';
 import { NewProjectModal } from './components/NewProjectModal';
 import { CloneRepositoryModal } from './components/CloneRepositoryModal';
 import { WorkspaceTabs } from './components/WorkspaceTabs';
-import { ProjectResourcesDialog } from './components/ProjectResourcesDialog';
 import { UpdateModal } from './components/UpdateModal';
-import { EditorSettingsModal } from './components/EditorSettingsModal';
+import { SettingsModal, type SettingsModalTab } from './components/SettingsModal';
 import { SidebarActivityBar, SidebarContentPanels } from './components/sidebar';
 import { WritingRibbon } from './components/writing/WritingRibbon';
 
@@ -23,25 +22,14 @@ import { useRecentProjects, useCompiler, useExport, useProject, useProjectResour
 import { useGitOperation } from './hooks/useGitOperation';
 import { useWorkspaceAutomation } from './hooks/useWorkspaceAutomation';
 import { useTheme } from './themes/ThemeContext';
+import { useSettings } from './settings/SettingsContext';
+import { matchesKeymapEvent, toHotkeySpec } from './settings/keymaps';
 import { ViewMode } from './types';
 import {
-  CURSOR_PREFERENCES_CHANGED_EVENT,
-  DEFAULT_EDITOR_PREFERENCES,
-  EDITOR_PREFERENCES_CHANGED_EVENT,
-  clampEditorFontSize,
-  clampEditorLetterSpacing,
-  clampEditorLineHeight,
-  isCursorBlinkingStyle,
-  isCursorStyle,
-  isEditorFontWeight,
-  isEditorTabSize,
-  persistEditorPreferences,
-  readStoredEditorPreferences,
-  sanitizeEditorFontFamily,
-  type CursorBlinkingStyle,
-  type CursorStyle,
-  type EditorPreferences,
-} from './types/editor';
+  DEFAULT_UI_ZOOM_PERCENT,
+  UI_ZOOM_STEP,
+  clampUiZoomPercent,
+} from './types/settings';
 import { tabIsDirty, type WorkspaceTab } from './types/workspace';
 import type { ProjectResourceSnapshot } from './types/projectResources';
 import type { ProjectResourceOperation } from './types/projectResources';
@@ -87,186 +75,58 @@ const waitForRenderTurn = () => new Promise<void>(resolve => {
   frame = window.requestAnimationFrame(finish);
 });
 
+const isRecordingKeymap = (): boolean =>
+  typeof document !== 'undefined' && document.body.dataset.recordingKeymap === 'true';
+
+const isTargetInMonaco = (target: EventTarget | null): boolean =>
+  target instanceof Element && Boolean(target.closest('.monaco-editor'));
+
+const isNonMonacoFormTag = (target: EventTarget | null): boolean =>
+  target instanceof Element
+  && !target.closest('.monaco-editor')
+  && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName);
+
+const hasHotkeySpec = (spec: string | string[]): boolean =>
+  Array.isArray(spec) ? spec.length > 0 : spec.trim().length > 0;
+
 export const App: React.FC = () => {
   const { t } = useTranslation(['editor', 'errors', 'common']);
   const { theme } = useTheme();
+  const { settings, updateGeneral, updateEditor } = useSettings();
   // Navigation & Workspace UI State
   const [viewMode, setViewMode] = useState<ViewMode>('welcome');
   const sidebar = useSidebar();
   const [isNewProjectModalOpen, setIsNewProjectModalOpen] = useState<boolean>(false);
   const [newProjectModalInitialTab, setNewProjectModalInitialTab] = useState<'create' | 'import'>('create');
   const [isCloneRepositoryModalOpen, setIsCloneRepositoryModalOpen] = useState(false);
-  const [isEditorSettingsModalOpen, setIsEditorSettingsModalOpen] = useState(false);
+  const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
+  const [settingsModalInitialTab, setSettingsModalInitialTab] = useState<SettingsModalTab>('general');
   const cloneInProgressRef = React.useRef(false);
-  const [wordWrap, setWordWrap] = useState<boolean>(() => {
-    const saved = localStorage.getItem('sciencebatch:editor-word-wrap');
-    return saved === null ? true : saved === 'true';
-  });
-  const [editorPreferences, setEditorPreferences] = useState<EditorPreferences>(readStoredEditorPreferences);
+
+  const openSettingsModal = useCallback((tab: SettingsModalTab = 'general') => {
+    setSettingsModalInitialTab(tab);
+    setIsSettingsModalOpen(true);
+  }, []);
 
   const handleToggleWordWrap = useCallback(() => {
-    setWordWrap((prev) => {
-      const next = !prev;
-      localStorage.setItem('sciencebatch:editor-word-wrap', String(next));
-      window.dispatchEvent(new CustomEvent('sciencebatch:word-wrap-changed', { detail: { wordWrap: next } }));
-      return next;
+    updateEditor({ wordWrap: !settings.editor.wordWrap });
+  }, [settings.editor.wordWrap, updateEditor]);
+
+  const handleUiZoomIn = useCallback(() => {
+    updateGeneral({
+      uiZoomPercent: clampUiZoomPercent(settings.general.uiZoomPercent + UI_ZOOM_STEP),
     });
-  }, []);
+  }, [settings.general.uiZoomPercent, updateGeneral]);
 
-  const handleUpdateEditorPreferences = useCallback((partial: Partial<EditorPreferences>) => {
-    const normalized: Partial<EditorPreferences> = {};
-    if (isCursorBlinkingStyle(partial.cursorBlinking)) {
-      normalized.cursorBlinking = partial.cursorBlinking;
-    }
-    if (isCursorStyle(partial.cursorStyle)) {
-      normalized.cursorStyle = partial.cursorStyle;
-    }
-    if (typeof partial.fontFamily === 'string') {
-      normalized.fontFamily = sanitizeEditorFontFamily(partial.fontFamily);
-    }
-    if (typeof partial.fontSize === 'number') {
-      normalized.fontSize = clampEditorFontSize(partial.fontSize);
-    }
-    if (typeof partial.lineHeight === 'number') {
-      normalized.lineHeight = clampEditorLineHeight(partial.lineHeight);
-    }
-    if (typeof partial.letterSpacing === 'number') {
-      normalized.letterSpacing = clampEditorLetterSpacing(partial.letterSpacing);
-    }
-    if (typeof partial.fontLigatures === 'boolean') {
-      normalized.fontLigatures = partial.fontLigatures;
-    }
-    if (isEditorFontWeight(partial.fontWeight)) {
-      normalized.fontWeight = partial.fontWeight;
-    }
-    if (isEditorTabSize(partial.tabSize)) {
-      normalized.tabSize = partial.tabSize;
-    }
+  const handleUiZoomOut = useCallback(() => {
+    updateGeneral({
+      uiZoomPercent: clampUiZoomPercent(settings.general.uiZoomPercent - UI_ZOOM_STEP),
+    });
+  }, [settings.general.uiZoomPercent, updateGeneral]);
 
-    if (Object.keys(normalized).length === 0) return;
-
-    setEditorPreferences((prev) => ({ ...prev, ...normalized }));
-    persistEditorPreferences(normalized);
-
-    window.dispatchEvent(
-      new CustomEvent<Partial<EditorPreferences>>(EDITOR_PREFERENCES_CHANGED_EVENT, {
-        detail: normalized,
-      }),
-    );
-
-    if (normalized.cursorBlinking !== undefined || normalized.cursorStyle !== undefined) {
-      window.dispatchEvent(
-        new CustomEvent(CURSOR_PREFERENCES_CHANGED_EVENT, {
-          detail: {
-            ...(normalized.cursorBlinking !== undefined ? { cursorBlinking: normalized.cursorBlinking } : {}),
-            ...(normalized.cursorStyle !== undefined ? { cursorStyle: normalized.cursorStyle } : {}),
-          },
-        }),
-      );
-    }
-  }, []);
-
-  const handleResetEditorPreferences = useCallback(() => {
-    setEditorPreferences(DEFAULT_EDITOR_PREFERENCES);
-    persistEditorPreferences(DEFAULT_EDITOR_PREFERENCES);
-    window.dispatchEvent(
-      new CustomEvent<Partial<EditorPreferences>>(EDITOR_PREFERENCES_CHANGED_EVENT, {
-        detail: DEFAULT_EDITOR_PREFERENCES,
-      }),
-    );
-    window.dispatchEvent(
-      new CustomEvent(CURSOR_PREFERENCES_CHANGED_EVENT, {
-        detail: {
-          cursorBlinking: DEFAULT_EDITOR_PREFERENCES.cursorBlinking,
-          cursorStyle: DEFAULT_EDITOR_PREFERENCES.cursorStyle,
-        },
-      }),
-    );
-  }, []);
-
-  const handleChangeCursorBlinking = useCallback(
-    (next: CursorBlinkingStyle) => {
-      handleUpdateEditorPreferences({ cursorBlinking: next });
-    },
-    [handleUpdateEditorPreferences],
-  );
-
-  const handleChangeCursorStyle = useCallback(
-    (next: CursorStyle) => {
-      handleUpdateEditorPreferences({ cursorStyle: next });
-    },
-    [handleUpdateEditorPreferences],
-  );
-
-  const handleEditorFontSizeChange = useCallback((nextFontSize: number) => {
-    const normalized = clampEditorFontSize(nextFontSize);
-    setEditorPreferences((prev) => (prev.fontSize === normalized ? prev : { ...prev, fontSize: normalized }));
-  }, []);
-
-  useEffect(() => {
-    const handleExternalPreferencesChanged = (event: Event) => {
-      const detail = (event as CustomEvent<Partial<EditorPreferences>>).detail;
-      if (!detail) return;
-      setEditorPreferences((prev) => {
-        const next: EditorPreferences = { ...prev };
-        let changed = false;
-
-        if (typeof detail.fontFamily === 'string') {
-          const val = sanitizeEditorFontFamily(detail.fontFamily);
-          if (val !== prev.fontFamily) {
-            next.fontFamily = val;
-            changed = true;
-          }
-        }
-        if (typeof detail.fontSize === 'number') {
-          const val = clampEditorFontSize(detail.fontSize);
-          if (val !== prev.fontSize) {
-            next.fontSize = val;
-            changed = true;
-          }
-        }
-        if (typeof detail.lineHeight === 'number') {
-          const val = clampEditorLineHeight(detail.lineHeight);
-          if (val !== prev.lineHeight) {
-            next.lineHeight = val;
-            changed = true;
-          }
-        }
-        if (typeof detail.letterSpacing === 'number') {
-          const val = clampEditorLetterSpacing(detail.letterSpacing);
-          if (val !== prev.letterSpacing) {
-            next.letterSpacing = val;
-            changed = true;
-          }
-        }
-        if (typeof detail.fontLigatures === 'boolean' && detail.fontLigatures !== prev.fontLigatures) {
-          next.fontLigatures = detail.fontLigatures;
-          changed = true;
-        }
-        if (isEditorFontWeight(detail.fontWeight) && detail.fontWeight !== prev.fontWeight) {
-          next.fontWeight = detail.fontWeight;
-          changed = true;
-        }
-        if (isEditorTabSize(detail.tabSize) && detail.tabSize !== prev.tabSize) {
-          next.tabSize = detail.tabSize;
-          changed = true;
-        }
-        if (isCursorBlinkingStyle(detail.cursorBlinking) && detail.cursorBlinking !== prev.cursorBlinking) {
-          next.cursorBlinking = detail.cursorBlinking;
-          changed = true;
-        }
-        if (isCursorStyle(detail.cursorStyle) && detail.cursorStyle !== prev.cursorStyle) {
-          next.cursorStyle = detail.cursorStyle;
-          changed = true;
-        }
-
-        return changed ? next : prev;
-      });
-    };
-
-    window.addEventListener(EDITOR_PREFERENCES_CHANGED_EVENT, handleExternalPreferencesChanged);
-    return () => window.removeEventListener(EDITOR_PREFERENCES_CHANGED_EVENT, handleExternalPreferencesChanged);
-  }, []);
+  const handleUiZoomReset = useCallback(() => {
+    updateGeneral({ uiZoomPercent: DEFAULT_UI_ZOOM_PERCENT });
+  }, [updateGeneral]);
 
   // Diagnostics & Inverse Search Line Navigation
   const jumpSeqRef = React.useRef(0);
@@ -290,7 +150,7 @@ export const App: React.FC = () => {
     removeRecentProject,
   } = useRecentProjects();
 
-  const compiler = useCompiler();
+  const compiler = useCompiler({ defaultZoomPercent: settings.preview.defaultZoomPercent });
   const exportService = useExport();
   const updateNotifier = useUpdateNotifier();
   const compileWorkspaceDelegateRef = React.useRef<() => Promise<void>>(async () => undefined);
@@ -340,6 +200,18 @@ export const App: React.FC = () => {
   workspaceSnapshotRef.current = workspaceSnapshot;
   const isWorkspaceSnapshotCurrent = useCallback((fingerprint: string) => workspaceSnapshotRef.current?.fingerprint === fingerprint, []);
   const projectResources = useProjectResources(workspaceSnapshot, isWorkspaceSnapshotCurrent);
+  const prevResourcesOpenRef = React.useRef(false);
+  useEffect(() => {
+    if (projectResources.isOpen && !prevResourcesOpenRef.current) {
+      openSettingsModal('resources');
+    }
+    prevResourcesOpenRef.current = projectResources.isOpen;
+  }, [projectResources.isOpen, openSettingsModal]);
+  const handleCloseSettingsModal = useCallback(() => {
+    setIsSettingsModalOpen(false);
+    setSettingsModalInitialTab('general');
+    projectResources.setIsOpen(false);
+  }, [projectResources.setIsOpen]);
   useEffect(() => {
     projectResources.setSidebarVisible(Boolean(project.projectRoot && sidebar.state.isOpen
       && (sidebar.state.activeTopTool === 'dependencies' || sidebar.state.activeBottomTool === 'dependencies')));
@@ -800,10 +672,10 @@ export const App: React.FC = () => {
     void project.selectFile(resolveMainFilePath(project.projectRoot, project.mainFilePath), true);
   }, [project.mainFilePath, project.projectRoot, project.selectFile, project.worktreeUpdateBusy]);
 
-  const openProjectFolder = (path?: string) => {
+  const openProjectFolder = useCallback((path?: string) => {
     if (cloneInProgressRef.current) return Promise.resolve(false);
     return project.openFolder(path);
-  };
+  }, [project.openFolder]);
 
   const cloneRepository = async (url: string, parentDir: string, directoryName: string) => {
     cloneInProgressRef.current = true;
@@ -826,46 +698,107 @@ export const App: React.FC = () => {
   };
 
   // Hotkeys
-  useHotkeys('ctrl+s, meta+s', (e) => {
-    e.preventDefault();
-    if (viewMode === 'editor') project.saveFile();
-  }, { enableOnFormTags: true, enableOnContentEditable: true }, [project.saveFile, viewMode]);
+  const saveAndCompileHotkey = toHotkeySpec(settings.keymaps['file.saveAndCompile']);
+  useHotkeys(
+    saveAndCompileHotkey,
+    (e) => {
+      if (isRecordingKeymap() || e.repeat) return;
+      e.preventDefault();
+      if (viewMode === 'editor') project.saveFile();
+    },
+    { enabled: hasHotkeySpec(saveAndCompileHotkey), enableOnFormTags: true, enableOnContentEditable: true },
+    [project.saveFile, viewMode],
+  );
 
-  useHotkeys('ctrl+w, meta+w', (e) => {
-    e.preventDefault();
-    if (viewMode === 'editor') project.closeTabs(false);
-  }, { enableOnFormTags: true, enableOnContentEditable: true }, [project.closeTabs, viewMode]);
+  const closeTabHotkey = toHotkeySpec(settings.keymaps['file.closeTab']);
+  useHotkeys(
+    closeTabHotkey,
+    (e) => {
+      if (isRecordingKeymap() || isTargetInMonaco(e.target) || e.repeat) return;
+      e.preventDefault();
+      if (viewMode === 'editor') void project.closeTabs(false);
+    },
+    { enabled: hasHotkeySpec(closeTabHotkey), enableOnFormTags: true, enableOnContentEditable: true },
+    [project.closeTabs, viewMode],
+  );
 
-  useHotkeys('ctrl+shift+w, meta+shift+w', (e) => {
-    e.preventDefault();
-    if (viewMode === 'editor') project.closeTabs(true);
-  }, { enableOnFormTags: true, enableOnContentEditable: true }, [project.closeTabs, viewMode]);
+  const closeAllUnpinnedHotkey = toHotkeySpec(settings.keymaps['file.closeAllUnpinned']);
+  useHotkeys(
+    closeAllUnpinnedHotkey,
+    (e) => {
+      if (isRecordingKeymap() || isTargetInMonaco(e.target) || e.repeat) return;
+      e.preventDefault();
+      if (viewMode === 'editor') void project.closeTabs(true);
+    },
+    { enabled: hasHotkeySpec(closeAllUnpinnedHotkey), enableOnFormTags: true, enableOnContentEditable: true },
+    [project.closeTabs, viewMode],
+  );
 
-  useHotkeys('ctrl+b, meta+b', (e) => {
-    e.preventDefault();
-    if (viewMode === 'editor') sidebar.toggleSidebar();
-  }, { enableOnFormTags: true, enableOnContentEditable: true }, [viewMode, sidebar.toggleSidebar]);
+  const toggleSidebarHotkey = toHotkeySpec(settings.keymaps['view.toggleSidebar']);
+  useHotkeys(
+    toggleSidebarHotkey,
+    (e) => {
+      if (isRecordingKeymap() || isTargetInMonaco(e.target) || e.repeat) return;
+      e.preventDefault();
+      if (viewMode === 'editor') sidebar.toggleSidebar();
+    },
+    { enabled: hasHotkeySpec(toggleSidebarHotkey), enableOnFormTags: true, enableOnContentEditable: true },
+    [viewMode, sidebar.toggleSidebar],
+  );
 
-  useHotkeys('ctrl+shift+f, meta+shift+f', (e) => {
-    e.preventDefault();
-    if (viewMode === 'editor') {
-      sidebar.toggleTool('search');
-    }
-  }, { enableOnFormTags: true, enableOnContentEditable: true }, [viewMode, sidebar.toggleTool]);
+  const searchInFilesHotkey = toHotkeySpec(settings.keymaps['view.searchInFiles']);
+  useHotkeys(
+    searchInFilesHotkey,
+    (e) => {
+      if (isRecordingKeymap() || isTargetInMonaco(e.target) || e.repeat) return;
+      e.preventDefault();
+      if (viewMode === 'editor') {
+        sidebar.toggleTool('search');
+      }
+    },
+    { enabled: hasHotkeySpec(searchInFilesHotkey), enableOnFormTags: true, enableOnContentEditable: true },
+    [viewMode, sidebar.toggleTool],
+  );
 
-  useHotkeys('alt+1', (e) => {
-    e.preventDefault();
-    if (viewMode === 'editor') {
-      sidebar.toggleTool('files');
-    }
-  }, { enableOnFormTags: true, enableOnContentEditable: true }, [viewMode, sidebar.toggleTool]);
+  const focusFilesHotkey = toHotkeySpec(settings.keymaps['view.focusFiles']);
+  useHotkeys(
+    focusFilesHotkey,
+    (e) => {
+      if (isRecordingKeymap() || isTargetInMonaco(e.target) || e.repeat) return;
+      e.preventDefault();
+      if (viewMode === 'editor') {
+        sidebar.toggleTool('files');
+      }
+    },
+    { enabled: hasHotkeySpec(focusFilesHotkey), enableOnFormTags: true, enableOnContentEditable: true },
+    [viewMode, sidebar.toggleTool],
+  );
 
-  useHotkeys('alt+7', (e) => {
-    e.preventDefault();
-    if (viewMode === 'editor') {
-      sidebar.toggleTool('outline');
-    }
-  }, { enableOnFormTags: true, enableOnContentEditable: true }, [viewMode, sidebar.toggleTool]);
+  const focusOutlineHotkey = toHotkeySpec(settings.keymaps['view.focusOutline']);
+  useHotkeys(
+    focusOutlineHotkey,
+    (e) => {
+      if (isRecordingKeymap() || isTargetInMonaco(e.target) || e.repeat) return;
+      e.preventDefault();
+      if (viewMode === 'editor') {
+        sidebar.toggleTool('outline');
+      }
+    },
+    { enabled: hasHotkeySpec(focusOutlineHotkey), enableOnFormTags: true, enableOnContentEditable: true },
+    [viewMode, sidebar.toggleTool],
+  );
+
+  const openSettingsHotkey = toHotkeySpec(settings.keymaps['view.openSettings']);
+  useHotkeys(
+    openSettingsHotkey,
+    (e) => {
+      if (isRecordingKeymap() || isTargetInMonaco(e.target) || e.repeat) return;
+      e.preventDefault();
+      openSettingsModal('general');
+    },
+    { enabled: hasHotkeySpec(openSettingsHotkey), enableOnFormTags: true, enableOnContentEditable: true },
+    [openSettingsModal],
+  );
 
   // Listen to IDE commands dispatched from inside Monaco Editor
   useEffect(() => {
@@ -887,6 +820,9 @@ export const App: React.FC = () => {
     const handleCloseUnpinnedTabs = () => {
       if (viewMode === 'editor') void project.closeTabs(true);
     };
+    const handleOpenSettings = () => {
+      openSettingsModal('general');
+    };
 
     window.addEventListener('sciencebatch:toggle-sidebar', handleToggleSidebar);
     window.addEventListener('sciencebatch:open-search', handleOpenSearch);
@@ -894,6 +830,7 @@ export const App: React.FC = () => {
     window.addEventListener('sciencebatch:open-outline', handleOpenOutline);
     window.addEventListener('sciencebatch:close-active-tab', handleCloseActiveTab);
     window.addEventListener('sciencebatch:close-unpinned-tabs', handleCloseUnpinnedTabs);
+    window.addEventListener('sciencebatch:open-settings', handleOpenSettings);
 
     return () => {
       window.removeEventListener('sciencebatch:toggle-sidebar', handleToggleSidebar);
@@ -902,59 +839,118 @@ export const App: React.FC = () => {
       window.removeEventListener('sciencebatch:open-outline', handleOpenOutline);
       window.removeEventListener('sciencebatch:close-active-tab', handleCloseActiveTab);
       window.removeEventListener('sciencebatch:close-unpinned-tabs', handleCloseUnpinnedTabs);
+      window.removeEventListener('sciencebatch:open-settings', handleOpenSettings);
     };
-  }, [viewMode, sidebar.toggleSidebar, sidebar.toggleTool, project.closeTabs]);
+  }, [
+    viewMode,
+    sidebar.toggleSidebar,
+    sidebar.toggleTool,
+    project.closeTabs,
+    openSettingsModal,
+  ]);
 
-  useHotkeys('ctrl+n, meta+n', (e) => {
-    e.preventDefault();
-    if (cloneInProgressRef.current) return;
-    setNewProjectModalInitialTab('create');
-    setIsNewProjectModalOpen(true);
-  });
+  const newProjectHotkey = toHotkeySpec(settings.keymaps['file.newProject']);
+  useHotkeys(
+    newProjectHotkey,
+    (e) => {
+      if (isRecordingKeymap() || isNonMonacoFormTag(e.target) || e.repeat) return;
+      e.preventDefault();
+      if (cloneInProgressRef.current) return;
+      setNewProjectModalInitialTab('create');
+      setIsNewProjectModalOpen(true);
+    },
+    { enabled: hasHotkeySpec(newProjectHotkey), enableOnFormTags: true, enableOnContentEditable: true },
+    [],
+  );
 
-  useHotkeys('ctrl+i, meta+i', (e) => {
-    e.preventDefault();
-    if (cloneInProgressRef.current) return;
-    project.importZip();
-  });
+  const importZipHotkey = toHotkeySpec(settings.keymaps['file.importZip']);
+  useHotkeys(
+    importZipHotkey,
+    (e) => {
+      if (isRecordingKeymap() || isNonMonacoFormTag(e.target) || e.repeat) return;
+      e.preventDefault();
+      if (cloneInProgressRef.current) return;
+      void project.importZip();
+    },
+    { enabled: hasHotkeySpec(importZipHotkey), enableOnFormTags: true, enableOnContentEditable: true },
+    [project.importZip],
+  );
 
-  useHotkeys('ctrl+o, meta+o', (e) => {
-    e.preventDefault();
-    void openProjectFolder();
-  });
+  const openFolderHotkey = toHotkeySpec(settings.keymaps['file.openFolder']);
+  useHotkeys(
+    openFolderHotkey,
+    (e) => {
+      if (isRecordingKeymap() || isNonMonacoFormTag(e.target) || e.repeat) return;
+      e.preventDefault();
+      void openProjectFolder();
+    },
+    { enabled: hasHotkeySpec(openFolderHotkey), enableOnFormTags: true, enableOnContentEditable: true },
+    [openProjectFolder],
+  );
 
-  // Context-aware Zoom hotkeys (intercept default webview scaling and delegate)
-  useHotkeys(['ctrl+=', 'ctrl+plus', 'meta+=', 'meta+plus'], (e) => {
-    e.preventDefault();
-    const activeEl = document.activeElement;
-    const isInsideMonaco = activeEl?.closest('.monaco-editor');
-    if (!isInsideMonaco && viewMode === 'editor' && compiler.pdfBytes) {
-      compiler.handleZoomIn();
-    }
-  }, { enableOnFormTags: true, enableOnContentEditable: true }, [viewMode, compiler.pdfBytes, compiler.handleZoomIn]);
+  // Global capture-phase keymap handler for Interface Zoom & PDF Zoom (layout-independent)
+  useEffect(() => {
+    const handleZoomKeyDown = (e: KeyboardEvent) => {
+      if (isRecordingKeymap() || e.repeat) return;
 
-  useHotkeys(['ctrl+-', 'ctrl+minus', 'meta+-', 'meta+minus'], (e) => {
-    e.preventDefault();
-    const activeEl = document.activeElement;
-    const isInsideMonaco = activeEl?.closest('.monaco-editor');
-    if (!isInsideMonaco && viewMode === 'editor' && compiler.pdfBytes) {
-      compiler.handleZoomOut();
-    }
-  }, { enableOnFormTags: true, enableOnContentEditable: true }, [viewMode, compiler.pdfBytes, compiler.handleZoomOut]);
+      if (matchesKeymapEvent(e, settings.keymaps['view.uiZoomIn'])) {
+        e.preventDefault();
+        e.stopPropagation();
+        handleUiZoomIn();
+        return;
+      }
+      if (matchesKeymapEvent(e, settings.keymaps['view.uiZoomOut'])) {
+        e.preventDefault();
+        e.stopPropagation();
+        handleUiZoomOut();
+        return;
+      }
+      if (matchesKeymapEvent(e, settings.keymaps['view.uiZoomReset'])) {
+        e.preventDefault();
+        e.stopPropagation();
+        handleUiZoomReset();
+        return;
+      }
 
-  useHotkeys(['ctrl+0', 'meta+0'], (e) => {
-    e.preventDefault();
-    const activeEl = document.activeElement;
-    const isInsideMonaco = activeEl?.closest('.monaco-editor');
-    if (!isInsideMonaco && viewMode === 'editor' && compiler.pdfBytes) {
-      compiler.handleZoomReset();
-    }
-  }, { enableOnFormTags: true, enableOnContentEditable: true }, [viewMode, compiler.pdfBytes, compiler.handleZoomReset]);
+      if (viewMode === 'editor' && !isSettingsModalOpen) {
+        if (matchesKeymapEvent(e, settings.keymaps['pdf.zoomIn'])) {
+          e.preventDefault();
+          e.stopPropagation();
+          compiler.handleZoomIn();
+          return;
+        }
+        if (matchesKeymapEvent(e, settings.keymaps['pdf.zoomOut'])) {
+          e.preventDefault();
+          e.stopPropagation();
+          compiler.handleZoomOut();
+          return;
+        }
+        if (matchesKeymapEvent(e, settings.keymaps['pdf.zoomReset'])) {
+          e.preventDefault();
+          e.stopPropagation();
+          compiler.handleZoomReset();
+        }
+      }
+    };
+
+    window.addEventListener('keydown', handleZoomKeyDown, true);
+    return () => {
+      window.removeEventListener('keydown', handleZoomKeyDown, true);
+    };
+  }, [
+    settings.keymaps,
+    handleUiZoomIn,
+    handleUiZoomOut,
+    handleUiZoomReset,
+    viewMode,
+    isSettingsModalOpen,
+    compiler.handleZoomIn,
+    compiler.handleZoomOut,
+    compiler.handleZoomReset,
+  ]);
 
   // Global safeguard: prevent native browser webview zoom on Ctrl+Wheel, Touchpad Pinch, and Gestures
   useEffect(() => {
-    // Reset any lingering webview zoom to 1.0 immediately on mount
-    invoke('reset_webview_zoom').catch(() => {});
 
     // 1. Capture-phase wheel listener: ALWAYS prevent default on ctrlKey
     // Calling e.preventDefault() here stops the browser engine from scaling the window,
@@ -1076,13 +1072,14 @@ export const App: React.FC = () => {
         onZoomOut={compiler.handleZoomOut}
         onZoomReset={compiler.handleZoomReset}
         onFitWidth={compiler.handleFitWidth}
-        wordWrap={wordWrap}
+        uiZoomPercent={settings.general.uiZoomPercent}
+        onUiZoomIn={handleUiZoomIn}
+        onUiZoomOut={handleUiZoomOut}
+        onUiZoomReset={handleUiZoomReset}
+        wordWrap={settings.editor.wordWrap}
         onToggleWordWrap={handleToggleWordWrap}
-        cursorBlinking={editorPreferences.cursorBlinking}
-        onChangeCursorBlinking={handleChangeCursorBlinking}
-        cursorStyle={editorPreferences.cursorStyle}
-        onChangeCursorStyle={handleChangeCursorStyle}
-        onOpenEditorSettings={() => setIsEditorSettingsModalOpen(true)}
+        onOpenSettings={() => openSettingsModal('general')}
+        keymaps={settings.keymaps}
         recentProjects={recentProjects}
         onOpenRecentProject={(path) => openProjectFolder(path)}
         hasOpenProject={viewMode === 'editor'}
@@ -1120,6 +1117,7 @@ export const App: React.FC = () => {
           sidebarOpen={sidebar.state.isOpen}
           onToggleSidebar={sidebar.toggleSidebar}
           hasOpenProject={project.projectRoot !== null}
+          keymaps={settings.keymaps}
         />
       )}
 
@@ -1247,16 +1245,24 @@ export const App: React.FC = () => {
                 onWritingBridgeChange={handleWritingBridgeChange}
                 onAutomationBridgeChange={handleAutomationEditorBridgeChange}
                 getDocumentRevision={project.getDocumentRevision}
-                cursorBlinking={editorPreferences.cursorBlinking}
-                cursorStyle={editorPreferences.cursorStyle}
-                fontFamily={editorPreferences.fontFamily}
-                fontSize={editorPreferences.fontSize}
-                lineHeight={editorPreferences.lineHeight}
-                letterSpacing={editorPreferences.letterSpacing}
-                fontLigatures={editorPreferences.fontLigatures}
-                fontWeight={editorPreferences.fontWeight}
-                tabSize={editorPreferences.tabSize}
-                onFontSizeChange={handleEditorFontSizeChange}
+                wordWrap={settings.editor.wordWrap}
+                cursorBlinking={settings.editor.cursorBlinking}
+                cursorStyle={settings.editor.cursorStyle}
+                fontFamily={settings.editor.fontFamily}
+                fontSize={settings.editor.fontSize}
+                lineHeight={settings.editor.lineHeight}
+                letterSpacing={settings.editor.letterSpacing}
+                fontLigatures={settings.editor.fontLigatures}
+                fontWeight={settings.editor.fontWeight}
+                tabSize={settings.editor.tabSize}
+                lineNumbers={settings.editor.lineNumbers}
+                minimap={settings.editor.minimap}
+                renderWhitespace={settings.editor.renderWhitespace}
+                bracketPairColorization={settings.editor.bracketPairColorization}
+                autoClosingBrackets={settings.editor.autoClosingBrackets}
+                smoothScrolling={settings.editor.smoothScrolling}
+                cursorSmoothCaretAnimation={settings.editor.cursorSmoothCaretAnimation}
+                keymaps={settings.keymaps}
               />
             </Panel>
 
@@ -1310,15 +1316,6 @@ export const App: React.FC = () => {
         onClone={cloneRepository}
       />
 
-      <ProjectResourcesDialog
-        resources={projectResources}
-        projectName={projectResources.activeWorkspaceLabel?.projectName ?? project.projectName}
-        engine={project.engine}
-        onClose={() => projectResources.setIsOpen(false)}
-        onRecompile={handleCompileCurrent}
-        onSelectLine={handleSelectLine}
-      />
-
       <UpdateModal
         isOpen={updateNotifier.isModalOpen}
         isChecking={updateNotifier.isChecking}
@@ -1328,14 +1325,22 @@ export const App: React.FC = () => {
         onClose={updateNotifier.closeModal}
       />
 
-      <EditorSettingsModal
-        isOpen={isEditorSettingsModalOpen}
-        preferences={editorPreferences}
-        wordWrap={wordWrap}
-        onUpdatePreferences={handleUpdateEditorPreferences}
-        onResetPreferences={handleResetEditorPreferences}
-        onToggleWordWrap={handleToggleWordWrap}
-        onClose={() => setIsEditorSettingsModalOpen(false)}
+      <SettingsModal
+        isOpen={isSettingsModalOpen}
+        initialTab={settingsModalInitialTab}
+        onClose={handleCloseSettingsModal}
+        resources={projectResources}
+        projectName={projectResources.activeWorkspaceLabel?.projectName ?? project.projectName}
+        engine={project.engine}
+        onRecompile={handleCompileCurrent}
+        onSelectLine={(line, file) => { void handleSelectLine(line, file); }}
+        updateNotifier={{
+          isChecking: updateNotifier.isChecking,
+          updateResult: updateNotifier.updateResult,
+          checkError: updateNotifier.checkError,
+          onCheckForUpdates: () => { void updateNotifier.checkForUpdates({ silent: false }); },
+          onOpenUpdateModal: updateNotifier.openModal,
+        }}
       />
 
       <Toaster position="bottom-center" closeButton theme={theme === 'light' ? 'light' : 'dark'} />

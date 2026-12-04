@@ -6,7 +6,9 @@
     "tools": "Tools",
     "theme": "Theme",
     "language": "Language",
-    "help": "Help"
+    "help": "Help",
+    "settingsTooltip": "Open Settings ({{shortcut}})",
+    "settingsAria": "Settings"
   },
   "language": {
     "sectionLabel": "Interface Language",
@@ -51,6 +53,7 @@
     "outline": "Outline",
     "pdfPreview": "PDF Preview",
     "logsDiagnostics": "Logs & Diagnostics",
+    "pdfZoom": "PDF Zoom",
     "pdfZoomIn": "PDF Zoom In",
     "pdfZoomOut": "PDF Zoom Out",
     "fitPdfWidth": "Fit PDF to Width",
@@ -73,7 +76,11 @@
       "block-outline": "Block Outline",
       "underline-thin": "Thin Underline"
     },
-    "editorSettings": "Editor Text & Appearance...",
+    "settings": "Settings...",
+    "uiZoom": "Interface Zoom ({{percent}}%)",
+    "uiZoomIn": "Zoom In Interface",
+    "uiZoomOut": "Zoom Out Interface",
+    "uiZoomReset": "Reset Interface Zoom (100%)",
     "commandPalette": "Command Palette..."
   },
   "tools": {
@@ -116,11 +123,11 @@
     "checkUpdates": "Check for Updates..."
   },
   "toolbar": {
-    "toggleExplorerTooltip": "Toggle File Explorer (Ctrl + B)",
+    "toggleExplorerTooltip": "Toggle File Explorer ({{shortcut}})",
     "toggleExplorerAria": "Toggle File Explorer",
     "stopTooltip": "Cancel compilation (Stop)",
     "stopAria": "Stop compilation",
-    "compileTooltip": "Compile Document (Ctrl + S)",
+    "compileTooltip": "Compile Document ({{shortcut}})",
     "processingDocument": "Processing document...",
     "ready": "Ready",
     "compilationError": "Compilation error",
@@ -228,45 +235,168 @@
     "copyLatexSnippet": "Copy LaTeX Snippet",
     "copyTypstSnippet": "Copy Typst Snippet"
   },
-  "editorSettingsModal": {
-    "title": "Editor Text & Appearance",
-    "closeAria": "Close editor settings dialog",
-    "sections": {
-      "fontAndTypography": "Font & Typography",
-      "livePreview": "Live Preview",
-      "cursor": "Cursor"
+  "settings": {
+    "title": "Settings",
+    "closeAria": "Close settings dialog",
+    "navAria": "Settings sections",
+    "tabs": {
+      "general": "General & Appearance",
+      "editor": "Editor & Typography",
+      "cursor": "Cursor",
+      "resources": "Resources & Cache",
+      "keymaps": "Keymaps",
+      "json": "JSON"
     },
-    "fontFamilyLabel": "Font Family",
-    "bundledDefaultButton": "JetBrains Mono (Default)",
-    "searchFontsPlaceholder": "Search installed system fonts...",
-    "searchFontsAria": "Search system fonts",
-    "monospaceOnly": "Monospace only",
-    "refreshFonts": "Refresh",
-    "refreshFontsAria": "Refresh system fonts",
-    "monoBadge": "Mono",
-    "loadingFonts": "Loading system fonts...",
-    "noSystemFontsHint": "System font enumeration is unavailable in this environment. The bundled JetBrains Mono stack remains active.",
-    "noMatchingFonts": "No installed fonts match your filter.",
-    "fontSizeLabel": "Font Size",
-    "fontSizeValue": "{{size}} px",
-    "lineHeightLabel": "Line Height",
-    "lineHeightAuto": "Auto (Default)",
-    "letterSpacingLabel": "Letter Spacing",
-    "letterSpacingValue": "{{value}} px",
-    "fontWeightLabel": "Font Weight",
-    "fontWeightOptions": {
-      "normal": "Normal (400)",
-      "500": "Medium (500)",
-      "600": "Semi-Bold (600)",
-      "700": "Bold (700)"
+    "footer": {
+      "resetSection": "Reset Section",
+      "resetAll": "Reset All"
     },
-    "tabSizeLabel": "Tab Size",
-    "tabSizeSpaces": "{{count}} spaces",
-    "fontLigaturesLabel": "Enable Font Ligatures",
-    "wordWrapLabel": "Word Wrap",
-    "cursorBlinkingLabel": "Cursor Blinking",
-    "cursorStyleLabel": "Cursor Style",
-    "previewAriaLabel": "Live typography preview",
-    "resetToDefaults": "Reset to Defaults"
+    "general": {
+      "themeLabel": "Color Theme",
+      "themeDescription": "Select the visual palette for the workspace, menus, and code editor.",
+      "languageLabel": "Interface Language",
+      "languageDescription": "Choose the language used for menus, panels, and diagnostics.",
+      "uiZoomLabel": "Interface Zoom (UI Scale)",
+      "uiZoomDescription": "Scale the entire application interface cleanly without recompiling your document.",
+      "uiZoomShortcutHint": "Shortcuts: {{in}} / {{out}} / {{reset}}",
+      "uiZoomDecreaseAria": "Decrease interface zoom",
+      "uiZoomIncreaseAria": "Increase interface zoom",
+      "uiZoomReset": "Reset (100%)",
+      "previewZoomLabel": "Default PDF Preview Zoom",
+      "previewZoomDescription": "Initial zoom level used when opening or resetting the PDF preview.",
+      "previewZoomReset": "Reset (100%)",
+      "percentValue": "{{percent}}%",
+      "updatesLabel": "Software Updates",
+      "updatesDescription": "Check GitHub Releases for newer ScienceBatch builds.",
+      "updatesCurrentVersion": "Version {{version}}",
+      "updatesAvailable": "Update available: {{latest}}",
+      "updatesUpToDate": "Up to date",
+      "updatesChecking": "Checking for updates...",
+      "updatesError": "Update check failed",
+      "updatesNotChecked": "Not checked yet",
+      "updatesCheckButton": "Check for Updates",
+      "updatesViewButton": "View Update"
+    },
+    "editor": {
+      "fontFamilyLabel": "Font Family",
+      "bundledDefaultButton": "JetBrains Mono (Default)",
+      "searchFontsPlaceholder": "Search installed system fonts...",
+      "searchFontsAria": "Search system fonts",
+      "monospaceOnly": "Monospace only",
+      "refreshFonts": "Refresh",
+      "refreshFontsAria": "Refresh system fonts",
+      "monoBadge": "Mono",
+      "loadingFonts": "Loading system fonts...",
+      "noSystemFontsHint": "System font enumeration is unavailable in this environment. The bundled JetBrains Mono stack remains active.",
+      "noMatchingFonts": "No installed fonts match your filter.",
+      "fontSizeLabel": "Base Font Size",
+      "fontSizeValue": "{{size}} px",
+      "fontSizeZoomHint": "Scales automatically with the global Interface Zoom setting.",
+      "lineHeightLabel": "Line Height",
+      "lineHeightAuto": "Auto",
+      "letterSpacingLabel": "Letter Spacing",
+      "letterSpacingValue": "{{value}} px",
+      "fontWeightLabel": "Font Weight",
+      "fontWeightOptions": {
+        "normal": "Normal (400)",
+        "500": "Medium (500)",
+        "600": "Semi-Bold (600)",
+        "700": "Bold (700)"
+      },
+      "tabSizeLabel": "Tab Size",
+      "tabSizeSpaces": "{{count}} spaces",
+      "lineNumbersLabel": "Line Numbers",
+      "lineNumberOptions": {
+        "on": "On",
+        "relative": "Relative",
+        "off": "Off"
+      },
+      "renderWhitespaceLabel": "Render Whitespace",
+      "renderWhitespaceOptions": {
+        "none": "None",
+        "selection": "Selection",
+        "boundary": "Boundary",
+        "trailing": "Trailing",
+        "all": "All"
+      },
+      "autoClosingBracketsLabel": "Auto-Closing Brackets",
+      "autoClosingBracketsOptions": {
+        "always": "Always",
+        "languageDefined": "Language Defined",
+        "beforeWhitespace": "Before Whitespace",
+        "never": "Never"
+      },
+      "togglesLabel": "Editor Features",
+      "fontLigaturesLabel": "Font Ligatures",
+      "wordWrapLabel": "Word Wrap",
+      "minimapLabel": "Minimap",
+      "bracketPairColorizationLabel": "Bracket Colorization",
+      "smoothScrollingLabel": "Smooth Scrolling",
+      "livePreviewTitle": "Live Typography Preview",
+      "previewAriaLabel": "Live typography preview"
+    },
+    "cursor": {
+      "blinkingLabel": "Cursor Blinking",
+      "blinkingDescription": "Animation style used for the caret when idle in the editor.",
+      "styleLabel": "Cursor Style",
+      "styleDescription": "Shape of the active caret rendered inside the code editor.",
+      "smoothCaretLabel": "Smooth Caret Animation",
+      "smoothCaretDescription": "Interpolate caret movement between cursor positions when typing or navigating.",
+      "smoothCaretOptions": {
+        "off": "Off",
+        "explicit": "Explicit",
+        "on": "On"
+      },
+      "previewTitle": "Cursor Summary",
+      "previewSummary": "Style: {{style}} · Blinking: {{blinking}}",
+      "reducedMotionHint": "Respects your operating system's reduced-motion preference when enabled."
+    },
+    "resources": {
+      "unavailable": "Open or create a project to inspect its LaTeX/Typst resources and shared cache."
+    },
+    "keymaps": {
+      "searchPlaceholder": "Search actions, IDs, or shortcuts...",
+      "searchAria": "Search keyboard shortcuts",
+      "resetAll": "Reset All Keymaps",
+      "recordButton": "Record",
+      "recordingButton": "Press keys...",
+      "cancelRecord": "Cancel",
+      "resetAction": "Reset",
+      "recordingBanner": "Recording shortcut for \"{{action}}\". Press a key combination (with Ctrl, Alt, Shift, or F1–F12) or press Escape to cancel.",
+      "modifierHint": "Include Ctrl, Alt, or Shift (or use F1–F12).",
+      "conflictSummary": "{{count}} shortcut conflict(s) detected. Colliding shortcuts share overlapping scopes.",
+      "conflictBadge": "Conflicts with: {{actions}}",
+      "noMatches": "No keyboard shortcuts match \"{{query}}\".",
+      "categories": {
+        "file": "File",
+        "view": "View",
+        "preview": "PDF Preview"
+      },
+      "scopes": {
+        "global": "Global",
+        "editor": "Editor",
+        "preview": "Preview"
+      },
+      "actions": {
+        "focusFiles": "Focus Project Explorer",
+        "openSettings": "Open Settings",
+        "uiZoomIn": "Interface Zoom In",
+        "uiZoomOut": "Interface Zoom Out",
+        "uiZoomReset": "Reset Interface Zoom"
+      }
+    },
+    "json": {
+      "pathLabel": "Settings File Path",
+      "pathUnavailable": "Local file path unavailable (using browser storage cache)",
+      "revealButton": "Reveal in File Manager",
+      "revealError": "Unable to open file manager: {{error}}",
+      "editorLabel": "Raw settings.json",
+      "validStatus": "Valid settings JSON",
+      "invalidStatus": "Invalid JSON: {{error}}",
+      "appliedStatus": "Settings applied and saved.",
+      "formatButton": "Format",
+      "applyButton": "Apply JSON",
+      "reloadButton": "Reload Current"
+    }
   }
 }

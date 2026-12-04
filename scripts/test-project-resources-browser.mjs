@@ -230,8 +230,9 @@ try {
   await page.evaluate(() => { window.__resourceScenario = 'cold'; window.__delayNextAnalyze = true; });
   await page.getByRole('button', { name: 'Tools', exact: true }).click();
   await page.getByRole('menu').getByRole('button', { name: 'Project Resources…' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Project Resources' });
+  const dialog = page.getByRole('dialog', { name: 'Settings' });
   await dialog.waitFor();
+  assert.equal(await dialog.locator('.settings-nav-item[aria-current="page"]').innerText(), 'Resources & Cache', 'Tools -> Project Resources opens Settings on the Resources & Cache tab');
   await page.waitForFunction(() => window.__analysisRequests.length === 1 && typeof window.__releaseAnalyze === 'function');
   assert.equal(await dialog.getByText('Advanced', { exact: true }).count(), 0, 'the dialog has no Advanced section');
   assert.equal(await dialog.locator('.project-resources-primary').count(), 1, 'the basic view presents one primary action');
@@ -241,8 +242,11 @@ try {
   assert.equal(await page.evaluate(() => window.__cacheRequests.length), 0, 'opening the Project tab never fetches the shared cache list');
   assert.equal(await page.evaluate(() => window.__prepareRequests.length), 0, 'opening never prepares or downloads resources');
   assert.equal(await page.evaluate(() => window.__testInvokeCalls.filter(call => call.command === 'compile_workspace_snapshot').length), 0, 'opening never compiles');
-  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Close Project Resources', 'dialog receives initial focus');
-  assert.ok(await dialog.evaluate(element => Math.abs(element.getBoundingClientRect().width - 580) < 1), 'default dialog width is 580 pixels on a desktop viewport');
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Close settings dialog', 'dialog receives initial focus');
+  assert.ok(await dialog.evaluate(element => {
+    const width = element.getBoundingClientRect().width;
+    return width >= 580 && width <= window.innerWidth - 16;
+  }), 'unified Settings dialog sizes cleanly on a desktop viewport');
 
   await page.evaluate(() => window.__releaseAnalyze());
   await page.waitForFunction(() => window.__planRequests.length === 1 && !document.querySelector('.project-resources-primary')?.disabled);
@@ -286,8 +290,8 @@ try {
   assert.equal(await page.evaluate(() => window.__listRequests.length), 0, 'preparation does not fetch resource-list details');
   assert.equal(await page.getByRole('button', { name: 'Cancel', exact: true }).count(), 1, 'preparation exposes an explicit cancel action');
 
-  await page.getByRole('button', { name: 'Close Project Resources' }).click();
-  assert.equal(await page.getByRole('dialog', { name: 'Project Resources' }).count(), 0, 'closing hides the dialog without cancelling preparation');
+  await page.getByRole('button', { name: 'Close settings dialog' }).click();
+  assert.equal(await page.getByRole('dialog', { name: 'Settings' }).count(), 0, 'closing hides the dialog without cancelling preparation');
   assert.equal(await page.evaluate(() => document.activeElement?.textContent?.trim()), 'Tools', 'closing restores focus to the stable menu trigger');
   await page.getByRole('button', { name: 'Tools', exact: true }).click();
   await page.getByRole('menu').getByRole('button', { name: 'Project Resources…' }).click();
@@ -300,7 +304,7 @@ try {
   await page.getByRole('button', { name: 'Resume download' }).click();
   await page.waitForFunction(() => window.__prepareRequests.length === 2 && !document.querySelector('.project-resources-cancel'));
   await page.getByText('Detected resources are ready', { exact: true }).waitFor();
-  await page.getByRole('button', { name: 'Done' }).waitFor();
+  await dialog.locator('.settings-modal-footer').getByRole('button', { name: 'Done', exact: true }).waitFor();
   assert.equal(await page.evaluate(() => window.__listRequests.length), 0, 'a successful prepare does not load the resource list');
   await dialog.screenshot({ path: `${outputDirectory}/simple-ready-browser.png` });
 
@@ -310,9 +314,9 @@ try {
   const themeStyles = await page.evaluate(() => {
     const root = document.documentElement;
     const originalTheme = root.getAttribute('data-theme');
-    const dialogElement = document.querySelector('.project-resources-dialog');
-    const primaryButton = document.querySelector('.project-resources-primary');
-    if (!dialogElement || !primaryButton) throw new Error('Project Resources dialog or primary CTA is missing');
+    const dialogElement = document.querySelector('.settings-modal-card');
+    const primaryButton = document.querySelector('.project-resources-primary, .settings-modal-footer .btn-primary');
+    if (!dialogElement || !primaryButton) throw new Error('Settings modal or Project Resources primary CTA is missing');
     const readTheme = theme => {
       root.setAttribute('data-theme', theme);
       const style = getComputedStyle(dialogElement);
@@ -346,11 +350,11 @@ try {
   for (const [themeName, style] of Object.entries(themeStyles)) {
     assert.notEqual(style.primaryBg, style.primaryFg, `${themeName} primary CTA has distinct foreground and background colors`);
   }
-  await dialog.getByRole('button', { name: 'Close', exact: true }).focus();
+  await dialog.locator('.settings-modal-footer').getByRole('button', { name: 'Reset All', exact: true }).focus();
   await page.keyboard.press('Tab');
-  assert.equal(await page.evaluate(() => document.activeElement?.textContent?.trim()), 'Done', 'Tab moves from Close to the primary action');
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent?.trim()), 'Done', 'Tab moves to the footer Done action');
   await page.keyboard.press('Tab');
-  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Close Project Resources', 'Tab cycles from the last action to the close control');
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Close settings dialog', 'Tab cycles from the last action to the close control');
   await page.keyboard.press('Shift+Tab');
   assert.equal(await page.evaluate(() => document.activeElement?.textContent?.trim()), 'Done', 'Shift+Tab stays within the dialog');
   await page.setViewportSize({ width: 390, height: 844 });
@@ -379,7 +383,7 @@ try {
   await dialog.getByRole('tab', { name: 'Project' }).click();
   await page.evaluate(() => { window.__listRequests = []; window.__cacheRequests = []; });
 
-  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.getByRole('button', { name: 'Close settings dialog' }).click();
   await page.evaluate(() => { window.__scenario = 'metadata'; });
   await page.getByRole('button', { name: 'Tools', exact: true }).click();
   await page.getByRole('menu').getByRole('button', { name: 'Project Resources…' }).click();
@@ -387,10 +391,10 @@ try {
   assert.equal(await page.getByRole('button', { name: 'Finish setup' }).isDisabled(), false, 'missing metadata enables explicit setup even with warm resource bodies');
   assert.match(await dialog.locator('.project-resources-metrics').innerText(), /0 B/, 'metadata-only setup requires no resource transfer');
   await page.getByRole('button', { name: 'Finish setup' }).click();
-  await page.getByRole('button', { name: 'Done' }).waitFor();
+  await dialog.locator('.settings-modal-footer').getByRole('button', { name: 'Done', exact: true }).waitFor();
   assert.equal(await page.evaluate(() => window.__listRequests.length), 0, 'metadata-only setup does not fetch file details');
 
-  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.getByRole('button', { name: 'Close settings dialog' }).click();
   await page.evaluate(() => { window.__scenario = 'invalidMetadata'; });
   await page.getByRole('button', { name: 'Tools', exact: true }).click();
   await page.getByRole('menu').getByRole('button', { name: 'Project Resources…' }).click();
@@ -398,7 +402,7 @@ try {
   assert.equal(await page.getByRole('button', { name: 'Unavailable' }).isDisabled(), true, 'invalid metadata blocks preparation');
   assert.equal(await page.evaluate(() => window.__prepareRequests.length), 3, 'invalid metadata does not start a download');
 
-  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.getByRole('button', { name: 'Close settings dialog' }).click();
   await page.evaluate(() => { window.__scenario = 'invalidBody'; });
   await page.getByRole('button', { name: 'Tools', exact: true }).click();
   await page.getByRole('menu').getByRole('button', { name: 'Project Resources…' }).click();
@@ -410,10 +414,10 @@ try {
   assert.match(await dialog.locator('.project-resources-friendly-error').innerText(), /You can try again/);
   await page.evaluate(() => { window.__prepareImmediately = true; });
   await page.getByRole('button', { name: 'Try again' }).click();
-  await page.getByRole('button', { name: 'Done' }).waitFor();
+  await dialog.locator('.settings-modal-footer').getByRole('button', { name: 'Done', exact: true }).waitFor();
   assert.equal(await page.evaluate(() => window.__prepareRequests.length), 5, 'a failed explicit download retries only after the user presses Try again');
 
-  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.getByRole('button', { name: 'Close settings dialog' }).click();
   await page.locator('button.btn-compile:not(.btn-stop)').click();
   await page.waitForFunction(() => window.__testInvokeCalls.some(call => call.command === 'compile_workspace_snapshot'));
   await page.waitForFunction(() => document.querySelector('.pdf-viewer-container canvas'));
@@ -461,7 +465,7 @@ try {
   await page.waitForFunction(count => window.__analysisRequests.length > count && (window.__analysisRequests.at(-1)?.selection?.length ?? 0) === 0, analyzesBeforeSnapshotChange);
   assert.equal(await dialog.getByText('Includes possible files identified during the last compile.', { exact: true }).count(), 0, 'snapshot edits clear old compile candidates');
 
-  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.getByRole('button', { name: 'Close settings dialog' }).click();
   await page.evaluate(() => { window.__prepareImmediately = true; });
   await page.keyboard.press('Control+s');
   await page.waitForFunction(() => window.__testInvokeCalls.filter(call => call.command === 'compile_workspace_snapshot').length === 4);
@@ -470,7 +474,7 @@ try {
   await page.evaluate(() => { window.__compileError = null; });
   await page.getByRole('button', { name: 'Download & Recompile' }).click();
   await page.waitForFunction(() => window.__testInvokeCalls.filter(call => call.command === 'compile_workspace_snapshot').length === 5);
-  assert.equal(await page.getByRole('dialog', { name: 'Project Resources' }).count(), 0, 'Download & Recompile closes dialog and triggers recompile after preparation');
+  assert.equal(await page.getByRole('dialog', { name: 'Settings' }).count(), 0, 'Download & Recompile closes dialog and triggers recompile after preparation');
   await page.getByRole('button', { name: 'Tools', exact: true }).click();
   await page.getByRole('menu').getByRole('button', { name: 'Project Resources…' }).click();
   await dialog.waitFor();
@@ -497,22 +501,22 @@ try {
   assert.ok(await page.getByText('Compilation may need project resources').count() <= priorRecoveryToastCount, 'stale compile failures do not add recovery feedback');
   assert.equal(await page.evaluate(() => window.__analysisRequests.at(-1)?.selection?.length ?? 0), 0, 'stale compile misses are not added to resource analysis');
 
-  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.getByRole('button', { name: 'Close settings dialog' }).click();
   await page.evaluate(() => { window.__scenario = 'cold'; window.__prepareImmediately = false; });
   await page.getByRole('button', { name: 'Tools', exact: true }).click();
   await page.getByRole('menu').getByRole('button', { name: 'Project Resources…' }).click();
   await page.getByRole('button', { name: 'Download required files' }).waitFor();
   await page.getByRole('button', { name: 'Download required files' }).click();
   await page.waitForFunction(() => Boolean(window.__pendingPrepare));
-  await page.getByRole('button', { name: 'Close Project Resources' }).click();
+  await page.getByRole('button', { name: 'Close settings dialog' }).click();
   await page.evaluate(() => window.__resolvePendingPrepareReady());
   await page.evaluate(() => { window.__scenario = 'ready'; });
   await page.getByRole('button', { name: 'Tools', exact: true }).click();
   await page.getByRole('menu').getByRole('button', { name: 'Project Resources…' }).click();
-  await page.getByRole('button', { name: 'Done' }).waitFor();
+  await dialog.locator('.settings-modal-footer').getByRole('button', { name: 'Done', exact: true }).waitFor();
   assert.equal(await dialog.locator('.project-resources-error').count(), 0, 'a successful hidden preparation does not surface an input_changed error when reopened');
 
-  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.getByRole('button', { name: 'Close settings dialog' }).click();
   await page.evaluate(() => { window.__scenario = 'cold'; window.__prepareImmediately = false; });
   await page.getByRole('button', { name: 'Tools', exact: true }).click();
   await page.getByRole('menu').getByRole('button', { name: 'Project Resources…' }).click();
@@ -521,11 +525,11 @@ try {
   await page.getByRole('button', { name: 'Download required files' }).click();
   await page.waitForFunction(() => Boolean(window.__pendingPrepare));
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await page.getByRole('button', { name: 'Done' }).waitFor();
+  await dialog.locator('.settings-modal-footer').getByRole('button', { name: 'Done', exact: true }).waitFor();
   assert.equal(await dialog.locator('.project-resources-note').filter({ hasText: 'compile this project now' }).count(), 1, 'a completed preparation wins the concurrent cancel response');
 
   await page.evaluate(() => { window.__scenario = 'cold'; window.__prepareImmediately = false; });
-  await page.getByRole('button', { name: 'Done' }).click();
+  await dialog.locator('.settings-modal-footer').getByRole('button', { name: 'Done', exact: true }).click();
   await page.getByRole('button', { name: 'Tools', exact: true }).click();
   await page.getByRole('menu').getByRole('button', { name: 'Project Resources…' }).click();
   await page.getByRole('button', { name: 'Download required files' }).waitFor();
@@ -536,9 +540,9 @@ try {
   await page.waitForFunction(() => Boolean(window.__pendingCancel));
   await page.waitForFunction(() => document.querySelector('.project-resources-progress-copy strong')?.textContent === 'Stopping the download');
   await page.evaluate(() => window.__resolvePendingPrepareReady());
-  await page.getByRole('button', { name: 'Done' }).waitFor();
+  await dialog.locator('.settings-modal-footer').getByRole('button', { name: 'Done', exact: true }).waitFor();
   await page.evaluate(() => { window.__scenario = 'cold'; window.__prepareImmediately = false; });
-  await page.getByRole('button', { name: 'Done' }).click();
+  await dialog.locator('.settings-modal-footer').getByRole('button', { name: 'Done', exact: true }).click();
   await page.getByRole('button', { name: 'Tools', exact: true }).click();
   await page.getByRole('menu').getByRole('button', { name: 'Project Resources…' }).click();
   await page.getByRole('button', { name: 'Download required files' }).waitFor();
@@ -554,7 +558,7 @@ try {
   assert.equal(await dialog.locator('.project-resources-progress-copy strong').innerText(), 'Preparing required files', 'the active job keeps its current progress label');
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   await page.getByRole('button', { name: 'Resume download' }).waitFor();
-  await page.getByRole('button', { name: 'Close Project Resources' }).click();
+  await page.getByRole('button', { name: 'Close settings dialog' }).click();
   assert.equal(await page.evaluate(() => window.__listRequests.length), 0, 'resource details remain lazy until the Dependencies panel is visible');
   await page.evaluate(async () => {
     const React = (await import('/node_modules/.vite/deps/react.js')).default;

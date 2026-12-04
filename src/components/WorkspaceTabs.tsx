@@ -53,6 +53,14 @@ import {
 import { clientPointToPdfPoint } from './pdfSourceMapHelpers';
 import type { WritingEditorBridge, WritingEditorState } from '../types/writing';
 import type { AutomationEditorBridge } from '../types/automation';
+import { DEFAULT_KEYMAPS, formatBindingForDisplay } from '../settings/keymaps';
+import type {
+  EditorAutoClosingMode,
+  EditorLineNumbersMode,
+  EditorRenderWhitespaceMode,
+  EditorSmoothCaretMode,
+  KeymapSettings,
+} from '../types/settings';
 
 pdfjs.GlobalWorkerOptions.workerSrc = pdfWorker;
 
@@ -77,6 +85,7 @@ interface WorkspaceTabsProps {
   onWritingBridgeChange?: (bridge: WritingEditorBridge | null, state: WritingEditorState) => void;
   onAutomationBridgeChange?: (bridge: AutomationEditorBridge | null) => void;
   getDocumentRevision?: (documentId: string) => number;
+  wordWrap?: boolean;
   cursorBlinking?: CursorBlinkingStyle;
   cursorStyle?: CursorStyle;
   fontFamily?: string;
@@ -86,14 +95,23 @@ interface WorkspaceTabsProps {
   fontLigatures?: boolean;
   fontWeight?: EditorFontWeight;
   tabSize?: EditorTabSize;
-  onFontSizeChange?: (fontSize: number) => void;
+  lineNumbers?: EditorLineNumbersMode;
+  minimap?: boolean;
+  renderWhitespace?: EditorRenderWhitespaceMode;
+  bracketPairColorization?: boolean;
+  autoClosingBrackets?: EditorAutoClosingMode;
+  smoothScrolling?: boolean;
+  cursorSmoothCaretAnimation?: EditorSmoothCaretMode;
+  keymaps?: KeymapSettings;
 }
 
 export const WorkspaceTabs: React.FC<WorkspaceTabsProps> = ({
   tabs, activeTabId, projectRoot, sourceCode, engine, activeFilePath,
   onChange, onActivate, onPromote, onClose, onPin, errors, warnings, jumpRequest, readOnly,
   isScratchpad, canAddPackages, onWritingBridgeChange, onAutomationBridgeChange, getDocumentRevision,
-  cursorBlinking, cursorStyle, fontFamily, fontSize, lineHeight, letterSpacing, fontLigatures, fontWeight, tabSize, onFontSizeChange,
+  wordWrap, cursorBlinking, cursorStyle, fontFamily, fontSize, lineHeight, letterSpacing,
+  fontLigatures, fontWeight, tabSize, lineNumbers, minimap, renderWhitespace, bracketPairColorization,
+  autoClosingBrackets, smoothScrolling, cursorSmoothCaretAnimation, keymaps = DEFAULT_KEYMAPS,
 }) => {
   const { t } = useTranslation(['sidebar', 'common']);
   const activeTab = tabs.find(tab => tab.id === activeTabId) ?? null;
@@ -176,7 +194,7 @@ export const WorkspaceTabs: React.FC<WorkspaceTabsProps> = ({
     {
       label: t('common:actions.close'),
       icon: <X size={14} />,
-      shortcut: 'Ctrl+W',
+      shortcut: formatBindingForDisplay(keymaps['file.closeTab']) || undefined,
       onSelect: () => onClose(false, selectedTab.id),
       separatorBefore: true,
     },
@@ -188,7 +206,7 @@ export const WorkspaceTabs: React.FC<WorkspaceTabsProps> = ({
     {
       label: t('sidebar:tabs.contextMenu.closeAllUnpinned'),
       icon: <XSquare size={14} />,
-      shortcut: 'Ctrl+Shift+W',
+      shortcut: formatBindingForDisplay(keymaps['file.closeAllUnpinned']) || undefined,
       onSelect: () => onClose(true),
     },
   ] : [];
@@ -208,7 +226,7 @@ export const WorkspaceTabs: React.FC<WorkspaceTabsProps> = ({
       {contextMenu && selectedTab && <ContextMenu x={contextMenu.x} y={contextMenu.y} actions={closeActions} onClose={() => setContextMenu(null)} />}
       <div className="workspace-tab-content">
         {!activeTab ? <div className="workspace-empty">{t('sidebar:tabs.emptyState')}</div> : activeTab.kind === 'source' ? (
-          <EditorView value={sourceCode} onChange={onChange} errors={errors} warnings={warnings} jumpRequest={jumpRequest} engine={engine} activeFilePath={activeFilePath} readOnly={readOnly} documentId={activeTab.id} openDocumentIds={openDocumentIds} openDocumentIdsKey={tabIds} isScratchpad={isScratchpad} canAddPackages={canAddPackages} onWritingBridgeChange={handleWritingBridgeChange} onAutomationBridgeChange={onAutomationBridgeChange} getDocumentRevision={getDocumentRevision} cursorBlinking={cursorBlinking} cursorStyle={cursorStyle} fontFamily={fontFamily} fontSize={fontSize} lineHeight={lineHeight} letterSpacing={letterSpacing} fontLigatures={fontLigatures} fontWeight={fontWeight} tabSize={tabSize} onFontSizeChange={onFontSizeChange} />
+          <EditorView value={sourceCode} onChange={onChange} errors={errors} warnings={warnings} jumpRequest={jumpRequest} engine={engine} activeFilePath={activeFilePath} readOnly={readOnly} documentId={activeTab.id} openDocumentIds={openDocumentIds} openDocumentIdsKey={tabIds} isScratchpad={isScratchpad} canAddPackages={canAddPackages} onWritingBridgeChange={handleWritingBridgeChange} onAutomationBridgeChange={onAutomationBridgeChange} getDocumentRevision={getDocumentRevision} wordWrap={wordWrap} cursorBlinking={cursorBlinking} cursorStyle={cursorStyle} fontFamily={fontFamily} fontSize={fontSize} lineHeight={lineHeight} letterSpacing={letterSpacing} fontLigatures={fontLigatures} fontWeight={fontWeight} tabSize={tabSize} lineNumbers={lineNumbers} minimap={minimap} renderWhitespace={renderWhitespace} bracketPairColorization={bracketPairColorization} autoClosingBrackets={autoClosingBrackets} smoothScrolling={smoothScrolling} cursorSmoothCaretAnimation={cursorSmoothCaretAnimation} keymaps={keymaps} />
         ) : activeTab.kind === 'diff' ? (
           <DiffTab path={activeTab.path || ''} projectRoot={projectRoot} repositoryRoot={activeTab.repositoryRoot || projectRoot} />
         ) : (

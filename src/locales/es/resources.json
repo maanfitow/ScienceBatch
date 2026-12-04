@@ -171,7 +171,7 @@
       "metadataAndFormats": "Metadatos y formatos",
       "summaryItem": "{{files}} · {{size}}",
       "sharedNote": "Compartida entre proyectos LaTeX. Los archivos usados por este proyecto y los recursos integrados están protegidos.",
-      "readOnlyNote": "La limpieza de la caché compartida es de solo lectura en Windows en v0.1.0.",
+      "readOnlyNote": "La limpieza de la caché compartida es de solo lectura en Windows en v1.0.0.",
       "filterAria": "Filtrar archivos cargados",
       "filterPlaceholder": "Filtrar rutas en caché…",
       "clearFilterAria": "Limpiar filtro de caché",
