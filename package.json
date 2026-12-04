@@ -10,6 +10,8 @@
     "build:cli": "node scripts/build-cli-sidecar.mjs",
     "package:skills": "node scripts/package-sciencebatch-skills.mjs",
     "preview": "vite preview",
+    "setup:hooks": "git config core.hooksPath .githooks",
+    "clean:rust": "node scripts/prune-rust-target.mjs",
     "tauri": "tauri"
   },
   "dependencies": {
