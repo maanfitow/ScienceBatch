@@ -1,5 +1,6 @@
 use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use tauri::command;
 
 use crate::fs::project::{read_dir_recursive, validate_recent_paths as val_recent_paths};
@@ -562,42 +563,66 @@ pub fn open_external_url(url: String) -> Result<(), String> {
     }
 }
 
-/// Programmatically resets webview zoom factor to 1.0 and neutralizes pinch zoom gestures on Linux
+const MIN_WEBVIEW_ZOOM: f64 = 0.75;
+const MAX_WEBVIEW_ZOOM: f64 = 1.75;
+static TARGET_WEBVIEW_ZOOM_BITS: AtomicU64 = AtomicU64::new(0x3ff0_0000_0000_0000); // 1.0_f64.to_bits()
+static LINUX_ZOOM_GUARD_INSTALLED: AtomicBool = AtomicBool::new(false);
+
+/// Clamps the requested webview zoom factor to `[0.75, 1.75]`, falling back to `1.0` for non-finite inputs.
+pub fn clamp_webview_zoom(zoom: f64) -> f64 {
+    if !zoom.is_finite() {
+        return 1.0;
+    }
+    zoom.clamp(MIN_WEBVIEW_ZOOM, MAX_WEBVIEW_ZOOM)
+}
+
+/// Programmatically sets webview zoom factor (clamped to `[0.75, 1.75]`) and installs the Linux pinch-zoom guard once.
 #[command]
-pub fn reset_webview_zoom(window: tauri::WebviewWindow) -> Result<(), String> {
-    let _ = window.set_zoom(1.0);
+pub fn set_webview_zoom(window: tauri::WebviewWindow, zoom: f64) -> Result<f64, String> {
+    let clamped = clamp_webview_zoom(zoom);
+    TARGET_WEBVIEW_ZOOM_BITS.store(clamped.to_bits(), Ordering::SeqCst);
+    let _ = window.set_zoom(clamped);
     #[cfg(target_os = "linux")]
     {
         use glib::prelude::ObjectExt;
         use glib::ObjectType;
         use webkit2gtk::WebViewExt;
-        let _ = window.with_webview(|wv| {
+        let _ = window.with_webview(move |wv| {
             let webview = wv.inner();
-            webview.set_zoom_level(1.0);
-            webview.connect_zoom_level_notify(|wv| {
-                if (wv.zoom_level() - 1.0).abs() > 0.001 {
-                    wv.set_zoom_level(1.0);
-                }
-            });
-            unsafe {
-                if let Some(gesture) =
-                    webview.data::<glib::gobject_ffi::GObject>("wk-view-zoom-gesture")
-                {
-                    glib::gobject_ffi::g_signal_handlers_block_matched(
-                        gesture.as_ptr().cast(),
-                        glib::gobject_ffi::G_SIGNAL_MATCH_DATA,
-                        0,
-                        0,
-                        std::ptr::null_mut(),
-                        std::ptr::null_mut(),
-                        webview.as_ptr().cast(),
-                    );
-                    glib::gobject_ffi::g_signal_handlers_destroy(gesture.as_ptr().cast());
+            webview.set_zoom_level(clamped);
+            if !LINUX_ZOOM_GUARD_INSTALLED.swap(true, Ordering::SeqCst) {
+                webview.connect_zoom_level_notify(|wv| {
+                    let target = f64::from_bits(TARGET_WEBVIEW_ZOOM_BITS.load(Ordering::SeqCst));
+                    if (wv.zoom_level() - target).abs() > 0.001 {
+                        wv.set_zoom_level(target);
+                    }
+                });
+                unsafe {
+                    if let Some(gesture) =
+                        webview.data::<glib::gobject_ffi::GObject>("wk-view-zoom-gesture")
+                    {
+                        glib::gobject_ffi::g_signal_handlers_block_matched(
+                            gesture.as_ptr().cast(),
+                            glib::gobject_ffi::G_SIGNAL_MATCH_DATA,
+                            0,
+                            0,
+                            std::ptr::null_mut(),
+                            std::ptr::null_mut(),
+                            webview.as_ptr().cast(),
+                        );
+                        glib::gobject_ffi::g_signal_handlers_destroy(gesture.as_ptr().cast());
+                    }
                 }
             }
         });
     }
-    Ok(())
+    Ok(clamped)
+}
+
+/// Programmatically resets webview zoom factor to 1.0 and neutralizes pinch zoom gestures on Linux
+#[command]
+pub fn reset_webview_zoom(window: tauri::WebviewWindow) -> Result<(), String> {
+    set_webview_zoom(window, 1.0).map(|_| ())
 }
 
 #[cfg(test)]
@@ -829,5 +854,17 @@ mod tests {
         )
         .await
         .is_err());
+    }
+
+    #[test]
+    fn clamp_webview_zoom_bounds_and_non_finite_values() {
+        use super::clamp_webview_zoom;
+
+        assert_eq!(clamp_webview_zoom(f64::NAN), 1.0);
+        assert_eq!(clamp_webview_zoom(f64::INFINITY), 1.0);
+        assert_eq!(clamp_webview_zoom(f64::NEG_INFINITY), 1.0);
+        assert_eq!(clamp_webview_zoom(0.5), 0.75);
+        assert_eq!(clamp_webview_zoom(2.5), 1.75);
+        assert_eq!(clamp_webview_zoom(1.25), 1.25);
     }
 }

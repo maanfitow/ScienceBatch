@@ -11,6 +11,7 @@ import {
   Copy,
   Image as ImageIcon,
   Code2,
+  TextSelect,
   ZoomIn,
   ZoomOut,
   Maximize2,
@@ -858,6 +859,7 @@ export const PdfView: React.FC<PdfViewProps> = ({
     }] : []),
     {
       label: t('editor:pdf.contextMenu.selectAll'),
+      icon: <TextSelect size={14} />,
       shortcut: 'Ctrl+A',
       disabled: numPages === 0,
       onSelect: () => {

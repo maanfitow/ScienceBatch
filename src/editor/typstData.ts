@@ -67,20 +67,28 @@ Academic callout blocks and theorems are rendered cleanly:
 = Structured Tabular Data & Benchmarks <sec:tables>
 Typst allows constructing clean, publication-ready tabular data declaratively with cell-level customization:
 
-#figure(
-  table(
-    columns: (auto, auto, auto, auto, 1fr),
-    fill: (col, row) => if row == 0 { rgb("#3b82f6").lighten(85%) } else if calc.odd(row) { rgb("#f8fafc") } else { none },
-    stroke: 0.5pt + rgb("#cbd5e1"),
-    [*Feature*], [*LaTeX (Tectonic)*], [*Typst (Rust)*], [*ScienceBatch VFS*], [*Speedup*],
-    [Compilation Engine], [XeTeX RAM VFS], [Native Rust Engine], [Zero Disk I/O], [10x],
-    [Cold Start Latency], [< 1.2 s], [< 0.05 s], [In-Memory Bundle], [Instant],
-    [Mathematical Syntax], [TeX Macro System], [Modern Declarative], [Unified Preview], [Dynamic],
-    [Graphics Support], [PNG, JPEG, PDF], [PNG, SVG, GIF], [Base64 Inlined], [Seamless],
-    [Multi-File Resolver], [\`\\input\`, \`\\include\`], [\`#include\`], [Relative Resolver], [Automatic],
-  ),
-  caption: [Comprehensive comparison between typesetting engines in ScienceBatch.],
-) <tab:benchmarks>
+#[
+  #show table.cell: set text(size: 9.5pt)
+  #show table.cell: set par(justify: false)
+  #figure(
+    table(
+      columns: (1.25fr, 1.15fr, 1.1fr, 1.2fr, 0.95fr),
+      inset: 6pt,
+      align: (left + horizon, center + horizon, center + horizon, center + horizon, center + horizon),
+      fill: (col, row) => if row == 0 { rgb("#3b82f6").lighten(85%) } else if calc.odd(row) { rgb("#f8fafc") } else { none },
+      stroke: 0.5pt + rgb("#cbd5e1"),
+      table.header(
+        [*Feature*], [*LaTeX (Tectonic)*], [*Typst (Rust)*], [*ScienceBatch VFS*], [*Speedup*],
+      ),
+      [Compilation Engine], [XeTeX RAM VFS], [Native Rust Engine], [Zero Disk I/O], [10x],
+      [Cold Start Latency], [< 1.2 s], [< 0.05 s], [In-Memory Bundle], [Instant],
+      [Mathematical Syntax], [TeX Macro System], [Modern Declarative], [Unified Preview], [Dynamic],
+      [Graphics Support], [PNG, JPEG, PDF], [PNG, SVG, GIF], [Base64 Inlined], [Seamless],
+      [Multi-File Resolver], [\`\\input\`, \`\\include\`], [\`#include\`], [Relative Resolver], [Automatic],
+    ),
+    caption: [Comprehensive comparison between typesetting engines in ScienceBatch.],
+  ) <tab:benchmarks>
+]
 
 = Graphics, Figures, and Multimedia Assets <sec:figures>
 Figures with captions and automatic numbering are declared using the \`#figure\` function:
@@ -190,20 +198,28 @@ Los bloques académicos destacados y los teoremas se presentan con gran claridad
 = Datos Tabulares Estructurados y Comparativas <sec:tables>
 Typst permite construir datos tabulares limpios y listos para publicación de manera declarativa con personalización por celda:
 
-#figure(
-  table(
-    columns: (auto, auto, auto, auto, 1fr),
-    fill: (col, row) => if row == 0 { rgb("#3b82f6").lighten(85%) } else if calc.odd(row) { rgb("#f8fafc") } else { none },
-    stroke: 0.5pt + rgb("#cbd5e1"),
-    [*Característica*], [*LaTeX (Tectonic)*], [*Typst (Rust)*], [*ScienceBatch VFS*], [*Aceleración*],
-    [Motor de Compilación], [XeTeX en VFS RAM], [Motor Rust Nativo], [Cero E/S en Disco], [10x],
-    [Latencia de Arranque], [< 1.2 s], [< 0.05 s], [Paquete en Memoria], [Instantánea],
-    [Sintaxis Matemática], [Sistema de Macros TeX], [Declarativa Moderna], [Vista Previa Unificada], [Dinámica],
-    [Soporte Gráfico], [PNG, JPEG, PDF], [PNG, SVG, GIF], [Embebido Base64], [Fluido],
-    [Resolución Multiarchivo], [\`\\input\`, \`\\include\`], [\`#include\`], [Resolutor Relativo], [Automática],
-  ),
-  caption: [Comparativa integral entre los motores tipográficos de ScienceBatch.],
-) <tab:benchmarks>
+#[
+  #show table.cell: set text(size: 9.5pt)
+  #show table.cell: set par(justify: false)
+  #figure(
+    table(
+      columns: (1.25fr, 1.15fr, 1.1fr, 1.2fr, 0.95fr),
+      inset: 6pt,
+      align: (left + horizon, center + horizon, center + horizon, center + horizon, center + horizon),
+      fill: (col, row) => if row == 0 { rgb("#3b82f6").lighten(85%) } else if calc.odd(row) { rgb("#f8fafc") } else { none },
+      stroke: 0.5pt + rgb("#cbd5e1"),
+      table.header(
+        [*Característica*], [*LaTeX (Tectonic)*], [*Typst (Rust)*], [*ScienceBatch VFS*], [*Aceleración*],
+      ),
+      [Motor de Compilación], [XeTeX en VFS RAM], [Motor Rust Nativo], [Cero E/S en Disco], [10x],
+      [Latencia de Arranque], [< 1.2 s], [< 0.05 s], [Paquete en Memoria], [Instantánea],
+      [Sintaxis Matemática], [Sistema de Macros TeX], [Declarativa Moderna], [Vista Previa Unificada], [Dinámica],
+      [Soporte Gráfico], [PNG, JPEG, PDF], [PNG, SVG, GIF], [Embebido Base64], [Fluido],
+      [Resolución Multiarchivo], [\`\\input\`, \`\\include\`], [\`#include\`], [Resolutor Relativo], [Automática],
+    ),
+    caption: [Comparativa integral entre los motores tipográficos de ScienceBatch.],
+  ) <tab:benchmarks>
+]
 
 = Gráficos, Figuras y Recursos Multimedia <sec:figures>
 Las figuras con leyendas y numeración automática se declaran utilizando la función \`#figure\`:

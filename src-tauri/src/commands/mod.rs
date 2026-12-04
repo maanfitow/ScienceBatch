@@ -1,8 +1,10 @@
 pub mod compile;
 pub mod export;
 pub mod files;
+pub mod fonts;
 pub mod git;
 pub mod git_auth;
 pub mod resources;
+pub mod settings;
 pub mod updates;
 pub mod workspace;

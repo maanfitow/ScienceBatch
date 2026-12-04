@@ -4,8 +4,6 @@ import { toast } from 'sonner';
 import i18n from '../i18n';
 import { translateBackendError } from '../i18n/backendMessages';
 
-const AUTO_CHECK_STORAGE_KEY = 'sciencebatch:auto-check-updates';
-
 export interface UpdateCheckResult {
   currentVersion: string;
   latestVersion: string;
@@ -23,8 +21,6 @@ export interface CheckForUpdatesOptions {
 }
 
 export interface UseUpdateNotifierReturn {
-  autoCheckOnStartup: boolean;
-  setAutoCheckOnStartup: (enabled: boolean) => void;
   isChecking: boolean;
   updateResult: UpdateCheckResult | null;
   checkError: string | null;
@@ -34,16 +30,7 @@ export interface UseUpdateNotifierReturn {
   checkForUpdates: (options?: CheckForUpdatesOptions) => Promise<void>;
 }
 
-const readStoredAutoCheck = (): boolean => {
-  try {
-    return localStorage.getItem(AUTO_CHECK_STORAGE_KEY) === 'true';
-  } catch {
-    return false;
-  }
-};
-
 export function useUpdateNotifier(): UseUpdateNotifierReturn {
-  const [autoCheckOnStartup, setAutoCheckState] = useState<boolean>(readStoredAutoCheck);
   const [isChecking, setIsChecking] = useState<boolean>(false);
   const [updateResult, setUpdateResult] = useState<UpdateCheckResult | null>(null);
   const [checkError, setCheckError] = useState<string | null>(null);
@@ -57,15 +44,6 @@ export function useUpdateNotifier(): UseUpdateNotifierReturn {
     return () => {
       mountedRef.current = false;
     };
-  }, []);
-
-  const setAutoCheckOnStartup = useCallback((enabled: boolean) => {
-    setAutoCheckState(enabled);
-    try {
-      localStorage.setItem(AUTO_CHECK_STORAGE_KEY, String(enabled));
-    } catch {
-      // Ignore storage quota or restricted-environment errors.
-    }
   }, []);
 
   const openModal = useCallback(() => {
@@ -122,7 +100,6 @@ export function useUpdateNotifier(): UseUpdateNotifierReturn {
   }, []);
 
   useEffect(() => {
-    if (!readStoredAutoCheck()) return;
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
 
     let cancelled = false;
@@ -138,8 +115,6 @@ export function useUpdateNotifier(): UseUpdateNotifierReturn {
   }, [checkForUpdates]);
 
   return {
-    autoCheckOnStartup,
-    setAutoCheckOnStartup,
     isChecking,
     updateResult,
     checkError,

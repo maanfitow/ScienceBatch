@@ -1,6 +1,6 @@
 [package]
 name = "sciencebatch"
-version = "0.1.0"
+version = "1.0.0-beta.1"
 default-run = "sciencebatch"
 description = "High-performance local desktop LaTeX & Typst editor"
 authors = ["ScienceBatch Contributors"]
@@ -55,6 +55,7 @@ rmcp = { version = "=3.5.1", default-features = false, features = ["server", "cl
 tokio-util = { version = "0.7", features = ["rt"] }
 schemars = { version = "1", features = ["derive"] }
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_System_Threading", "Win32_Storage_FileSystem"] }
+fontdb = "0.23"
 
 [dev-dependencies]
 tempfile = "3"

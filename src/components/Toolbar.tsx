@@ -17,6 +17,8 @@ import {
   Archive,
   ChevronDown
 } from 'lucide-react';
+import { DEFAULT_KEYMAPS, formatBindingForDisplay } from '../settings/keymaps';
+import type { KeymapSettings } from '../types/settings';
 
 interface ToolbarProps {
   onCompile: () => void;
@@ -37,6 +39,7 @@ interface ToolbarProps {
   sidebarOpen: boolean;
   onToggleSidebar: () => void;
   hasOpenProject: boolean;
+  keymaps?: KeymapSettings;
 }
 
 export const Toolbar: React.FC<ToolbarProps> = ({
@@ -58,10 +61,13 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   sidebarOpen,
   onToggleSidebar,
   hasOpenProject,
+  keymaps = DEFAULT_KEYMAPS,
 }) => {
   const { t } = useTranslation(['menu', 'common']);
   const [isExportOpen, setIsExportOpen] = useState(false);
   const exportDropdownRef = useRef<HTMLDivElement>(null);
+  const compileShortcut = formatBindingForDisplay(keymaps['file.saveAndCompile']);
+  const toggleSidebarShortcut = formatBindingForDisplay(keymaps['view.toggleSidebar']);
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -94,7 +100,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
             type="button"
             className={`btn btn-icon ${sidebarOpen ? 'btn-sidebar-active' : ''}`}
             onClick={onToggleSidebar}
-            title={t('menu:toolbar.toggleExplorerTooltip')}
+            title={t('menu:toolbar.toggleExplorerTooltip', { shortcut: toggleSidebarShortcut })}
             aria-label={t('menu:toolbar.toggleExplorerAria')}
             aria-pressed={sidebarOpen}
           >
@@ -130,11 +136,11 @@ export const Toolbar: React.FC<ToolbarProps> = ({
             type="button"
             className="btn btn-compile"
             onClick={onCompile}
-            title={t('menu:toolbar.compileTooltip')}
+            title={t('menu:toolbar.compileTooltip', { shortcut: compileShortcut })}
           >
             <Play size={16} fill="currentColor" />
             <span>{t('common:actions.compile')}</span>
-            <kbd className="shortcut-badge">Ctrl+S</kbd>
+            {compileShortcut && <kbd className="shortcut-badge">{compileShortcut}</kbd>}
           </button>
         )}
 

@@ -6,7 +6,9 @@
     "tools": "Herramientas",
     "theme": "Tema",
     "language": "Idioma",
-    "help": "Ayuda"
+    "help": "Ayuda",
+    "settingsTooltip": "Abrir configuración ({{shortcut}})",
+    "settingsAria": "Configuración"
   },
   "language": {
     "sectionLabel": "Idioma de la interfaz",
@@ -51,11 +53,34 @@
     "outline": "Esquema",
     "pdfPreview": "Vista previa PDF",
     "logsDiagnostics": "Registros y diagnósticos",
+    "pdfZoom": "Zoom del PDF",
     "pdfZoomIn": "Acercar PDF",
     "pdfZoomOut": "Alejar PDF",
     "fitPdfWidth": "Ajustar PDF al ancho",
     "resetPdfZoom": "Restablecer zoom del PDF",
     "toggleWordWrap": "Alternar ajuste de línea",
+    "cursorBlinking": "Parpadeo del cursor",
+    "cursorBlinkingOptions": {
+      "blink": "Parpadeo",
+      "smooth": "Suave",
+      "phase": "Fase",
+      "expand": "Expandir",
+      "solid": "Sólido"
+    },
+    "cursorStyle": "Estilo del cursor",
+    "cursorStyleOptions": {
+      "line": "Línea",
+      "block": "Bloque",
+      "underline": "Subrayado",
+      "line-thin": "Línea fina",
+      "block-outline": "Contorno de bloque",
+      "underline-thin": "Subrayado fino"
+    },
+    "settings": "Configuración...",
+    "uiZoom": "Zoom de la interfaz ({{percent}}%)",
+    "uiZoomIn": "Acercar interfaz",
+    "uiZoomOut": "Alejar interfaz",
+    "uiZoomReset": "Restablecer zoom de la interfaz (100%)",
     "commandPalette": "Paleta de comandos..."
   },
   "tools": {
@@ -95,15 +120,14 @@
   "help": {
     "latexDocs": "Documentación de LaTeX",
     "typstDocs": "Documentación de Typst",
-    "checkUpdates": "Buscar actualizaciones...",
-    "autoCheckUpdates": "Buscar actualizaciones al iniciar"
+    "checkUpdates": "Buscar actualizaciones..."
   },
   "toolbar": {
-    "toggleExplorerTooltip": "Alternar explorador de archivos (Ctrl + B)",
+    "toggleExplorerTooltip": "Alternar explorador de archivos ({{shortcut}})",
     "toggleExplorerAria": "Alternar explorador de archivos",
     "stopTooltip": "Cancelar compilación (Detener)",
     "stopAria": "Detener compilación",
-    "compileTooltip": "Compilar documento (Ctrl + S)",
+    "compileTooltip": "Compilar documento ({{shortcut}})",
     "processingDocument": "Procesando documento...",
     "ready": "Listo",
     "compilationError": "Error de compilación",
@@ -188,7 +212,6 @@
     "upToDateSubtitle": "ScienceBatch v{{version}} coincide con la última versión estable ({{tag}}).",
     "readyTitle": "Listo para buscar actualizaciones",
     "readySubtitle": "Consulta GitHub Releases manualmente cuando quieras comprobar si hay una versión más reciente.",
-    "autoCheckLabel": "Buscar actualizaciones automáticamente al iniciar",
     "checkingButton": "Buscando...",
     "checkAgainButton": "Buscar de nuevo",
     "downloadRelease": "Descargar versión"
@@ -211,5 +234,169 @@
     "copyImage": "Copiar imagen",
     "copyLatexSnippet": "Copiar fragmento LaTeX",
     "copyTypstSnippet": "Copiar fragmento Typst"
+  },
+  "settings": {
+    "title": "Configuración",
+    "closeAria": "Cerrar diálogo de configuración",
+    "navAria": "Secciones de configuración",
+    "tabs": {
+      "general": "General y apariencia",
+      "editor": "Editor y tipografía",
+      "cursor": "Cursor",
+      "resources": "Recursos y caché",
+      "keymaps": "Atajos de teclado",
+      "json": "JSON"
+    },
+    "footer": {
+      "resetSection": "Restablecer sección",
+      "resetAll": "Restablecer todo"
+    },
+    "general": {
+      "themeLabel": "Tema de color",
+      "themeDescription": "Selecciona la paleta visual para el área de trabajo, los menús y el editor de código.",
+      "languageLabel": "Idioma de la interfaz",
+      "languageDescription": "Elige el idioma utilizado en menús, paneles y diagnósticos.",
+      "uiZoomLabel": "Zoom de la interfaz (escala de UI)",
+      "uiZoomDescription": "Escala toda la interfaz de la aplicación de forma fluida sin recompilar tu documento.",
+      "uiZoomShortcutHint": "Atajos: {{in}} / {{out}} / {{reset}}",
+      "uiZoomDecreaseAria": "Reducir zoom de la interfaz",
+      "uiZoomIncreaseAria": "Aumentar zoom de la interfaz",
+      "uiZoomReset": "Restablecer (100%)",
+      "previewZoomLabel": "Zoom predeterminado de vista previa PDF",
+      "previewZoomDescription": "Nivel de zoom inicial al abrir o restablecer la vista previa PDF.",
+      "previewZoomReset": "Restablecer (100%)",
+      "percentValue": "{{percent}}%",
+      "updatesLabel": "Actualizaciones de software",
+      "updatesDescription": "Consulta GitHub Releases para verificar si hay compilaciones más recientes de ScienceBatch.",
+      "updatesCurrentVersion": "Versión {{version}}",
+      "updatesAvailable": "Actualización disponible: {{latest}}",
+      "updatesUpToDate": "Al día",
+      "updatesChecking": "Buscando actualizaciones...",
+      "updatesError": "Error al buscar actualizaciones",
+      "updatesNotChecked": "Aún no comprobado",
+      "updatesCheckButton": "Buscar actualizaciones",
+      "updatesViewButton": "Ver actualización"
+    },
+    "editor": {
+      "fontFamilyLabel": "Familia de fuente",
+      "bundledDefaultButton": "JetBrains Mono (Predeterminada)",
+      "searchFontsPlaceholder": "Buscar fuentes instaladas en el sistema...",
+      "searchFontsAria": "Buscar fuentes del sistema",
+      "monospaceOnly": "Solo monoespaciadas",
+      "refreshFonts": "Actualizar",
+      "refreshFontsAria": "Actualizar fuentes del sistema",
+      "monoBadge": "Mono",
+      "loadingFonts": "Cargando fuentes del sistema...",
+      "noSystemFontsHint": "La enumeración de fuentes del sistema no está disponible en este entorno. La pila integrada JetBrains Mono sigue activa.",
+      "noMatchingFonts": "Ninguna fuente instalada coincide con tu filtro.",
+      "fontSizeLabel": "Tamaño de fuente base",
+      "fontSizeValue": "{{size}} px",
+      "fontSizeZoomHint": "Escala automáticamente con el ajuste global de zoom de la interfaz.",
+      "lineHeightLabel": "Altura de línea",
+      "lineHeightAuto": "Automática",
+      "letterSpacingLabel": "Espaciado entre letras",
+      "letterSpacingValue": "{{value}} px",
+      "fontWeightLabel": "Grosor de fuente",
+      "fontWeightOptions": {
+        "normal": "Normal (400)",
+        "500": "Medio (500)",
+        "600": "Seminegrita (600)",
+        "700": "Negrita (700)"
+      },
+      "tabSizeLabel": "Tamaño de tabulación",
+      "tabSizeSpaces": "{{count}} espacios",
+      "lineNumbersLabel": "Números de línea",
+      "lineNumberOptions": {
+        "on": "Activados",
+        "relative": "Relativos",
+        "off": "Desactivados"
+      },
+      "renderWhitespaceLabel": "Mostrar espacios en blanco",
+      "renderWhitespaceOptions": {
+        "none": "Ninguno",
+        "selection": "Selección",
+        "boundary": "Bordes",
+        "trailing": "Finales",
+        "all": "Todos"
+      },
+      "autoClosingBracketsLabel": "Cierre automático de corchetes",
+      "autoClosingBracketsOptions": {
+        "always": "Siempre",
+        "languageDefined": "Según el lenguaje",
+        "beforeWhitespace": "Antes de espacios",
+        "never": "Nunca"
+      },
+      "togglesLabel": "Funciones del editor",
+      "fontLigaturesLabel": "Ligaduras tipográficas",
+      "wordWrapLabel": "Ajuste de línea",
+      "minimapLabel": "Minimapa",
+      "bracketPairColorizationLabel": "Coloreado de corchetes",
+      "smoothScrollingLabel": "Desplazamiento suave",
+      "livePreviewTitle": "Vista previa tipográfica en vivo",
+      "previewAriaLabel": "Vista previa de tipografía en vivo"
+    },
+    "cursor": {
+      "blinkingLabel": "Parpadeo del cursor",
+      "blinkingDescription": "Estilo de animación del cursor cuando está inactivo en el editor.",
+      "styleLabel": "Estilo del cursor",
+      "styleDescription": "Forma del cursor activo dibujado dentro del editor de código.",
+      "smoothCaretLabel": "Animación suave del cursor",
+      "smoothCaretDescription": "Interpola el movimiento del cursor entre posiciones al escribir o navegar.",
+      "smoothCaretOptions": {
+        "off": "Desactivada",
+        "explicit": "Explícita",
+        "on": "Activada"
+      },
+      "previewTitle": "Resumen del cursor",
+      "previewSummary": "Estilo: {{style}} · Parpadeo: {{blinking}}",
+      "reducedMotionHint": "Respeta la preferencia de movimiento reducido del sistema operativo cuando está activa."
+    },
+    "resources": {
+      "unavailable": "Abre o crea un proyecto para inspeccionar sus recursos de LaTeX/Typst y la caché compartida."
+    },
+    "keymaps": {
+      "searchPlaceholder": "Buscar acciones, IDs o atajos...",
+      "searchAria": "Buscar atajos de teclado",
+      "resetAll": "Restablecer todos los atajos",
+      "recordButton": "Grabar",
+      "recordingButton": "Pulsa teclas...",
+      "cancelRecord": "Cancelar",
+      "resetAction": "Restablecer",
+      "recordingBanner": "Grabando atajo para «{{action}}». Pulsa una combinación de teclas (con Ctrl, Alt, Shift o F1–F12) o Escape para cancelar.",
+      "modifierHint": "Incluye Ctrl, Alt o Shift (o usa F1–F12).",
+      "conflictSummary": "Se detectaron {{count}} conflicto(s) de atajos. Los atajos en colisión comparten ámbitos superpuestos.",
+      "conflictBadge": "En conflicto con: {{actions}}",
+      "noMatches": "Ningún atajo de teclado coincide con «{{query}}».",
+      "categories": {
+        "file": "Archivo",
+        "view": "Ver",
+        "preview": "Vista previa PDF"
+      },
+      "scopes": {
+        "global": "Global",
+        "editor": "Editor",
+        "preview": "Vista previa"
+      },
+      "actions": {
+        "focusFiles": "Enfocar explorador de proyectos",
+        "openSettings": "Abrir configuración",
+        "uiZoomIn": "Acercar interfaz",
+        "uiZoomOut": "Alejar interfaz",
+        "uiZoomReset": "Restablecer zoom de la interfaz"
+      }
+    },
+    "json": {
+      "pathLabel": "Ruta del archivo de configuración",
+      "pathUnavailable": "Ruta de archivo local no disponible (usando caché del navegador)",
+      "revealButton": "Mostrar en el explorador",
+      "revealError": "No se pudo abrir el explorador de archivos: {{error}}",
+      "editorLabel": "settings.json sin procesar",
+      "validStatus": "JSON de configuración válido",
+      "invalidStatus": "JSON inválido: {{error}}",
+      "appliedStatus": "Configuración aplicada y guardada.",
+      "formatButton": "Formatear",
+      "applyButton": "Aplicar JSON",
+      "reloadButton": "Recargar actual"
+    }
   }
 }

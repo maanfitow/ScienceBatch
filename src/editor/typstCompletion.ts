@@ -1,9 +1,10 @@
 import type { Monaco } from '@monaco-editor/react';
-import { 
-  getProjectImages, 
-  getProjectBibFiles, 
-  getProjectSubfiles 
+import {
+  getProjectImages,
+  getProjectBibFiles,
+  getProjectSubfiles
 } from './projectContext';
+import { getCachedSystemFonts, loadSystemFonts } from './systemFonts';
 import { classifyTypstContext } from './writing/typstContext';
 import { TYPST_WRITING_SYMBOLS } from './writing/typstSymbols';
 
@@ -316,6 +317,8 @@ const TYPST_COMPLETIONS: TypstCompletionItemDef[] = [
  * Registers Typst completion and snippets in Monaco Editor.
  */
 export function registerTypstCompletion(monaco: Monaco) {
+  void loadSystemFonts();
+
   // Dispose existing provider to prevent duplicates across hot-reloads
   if (typstCompletionDisposable) {
     typstCompletionDisposable.dispose();
@@ -472,6 +475,30 @@ export function registerTypstCompletion(monaco: Monaco) {
             documentation: tr('completion.typst.includeDocumentation', `Include Typst file: ${sFile}`, { path: sFile }),
             range: incRange,
             sortText: `00_inc_${String(idx).padStart(3, '0')}_${sFile}`,
+          })),
+        };
+      }
+
+      // Case 3.5: Typing font family in font: "..." or font: ("..."
+      const fontMatch = textUntilPosition.match(/(?:^|[\s,(])font:\s*(?:\([^)]*)?"([^"]*)$/);
+      if (fontMatch) {
+        const prefix = fontMatch[1] || '';
+        const fontRange = {
+          startLineNumber: position.lineNumber,
+          endLineNumber: position.lineNumber,
+          startColumn: position.column - prefix.length,
+          endColumn: position.column,
+        };
+
+        return {
+          suggestions: getCachedSystemFonts().map((font, idx) => ({
+            label: font.family,
+            kind: monaco.languages.CompletionItemKind.Value,
+            insertText: font.family,
+            detail: tr('completion.typst.systemFontDetail', 'System font'),
+            range: fontRange,
+            sortText: `00_font_${String(idx).padStart(4, '0')}_${font.family}`,
+            filterText: font.family,
           })),
         };
       }

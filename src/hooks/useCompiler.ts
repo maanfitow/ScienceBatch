@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef, type Dispatch, type SetStateAction } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen, UnlistenFn } from '@tauri-apps/api/event';
 import { toast } from 'sonner';
@@ -6,14 +6,28 @@ import { CompileResponse, DiagnosticItem, ProgressPayload, EngineType, Compilati
 import type { WorkspaceCompileRequest } from '../types/automation';
 import i18n from '../i18n';
 import { translateBackendError, translateCompilerProgress } from '../i18n/backendMessages';
+import { clampPreviewZoomPercent } from '../types/settings';
 
-export function useCompiler() {
+export interface UseCompilerOptions {
+  defaultZoomPercent?: number;
+}
+
+export function useCompiler(options?: UseCompilerOptions) {
+  const defaultZoomScale = clampPreviewZoomPercent(options?.defaultZoomPercent) / 100;
+
   const [pdfBytes, setPdfBytes] = useState<Uint8Array | null>(null);
   const [sourceMap, setSourceMap] = useState<PdfSourceMap | null>(null);
   const [isCompiling, setIsCompiling] = useState<boolean>(false);
   const [compilationStatus, setCompilationStatus] = useState<CompilationStatus>('idle');
   const [statusMessage, setStatusMessage] = useState<string>('');
-  const [zoom, setZoom] = useState<number>(1.0);
+  const [zoom, setZoomState] = useState<number>(defaultZoomScale);
+  const hasManualZoomRef = useRef(false);
+
+  useEffect(() => {
+    if (!hasManualZoomRef.current) {
+      setZoomState(defaultZoomScale);
+    }
+  }, [defaultZoomScale]);
 
   // Diagnostics & Tabs
   const [activeTab, setActiveTab] = useState<'preview' | 'diagnostics'>('preview');
@@ -361,10 +375,24 @@ export function useCompiler() {
   }, []);
 
   // Zoom controls (25% to 500% bounds)
-  const handleZoomIn = useCallback(() => setZoom((prev) => Math.min(Number((prev + 0.15).toFixed(2)), 5.0)), []);
-  const handleZoomOut = useCallback(() => setZoom((prev) => Math.max(Number((prev - 0.15).toFixed(2)), 0.25)), []);
-  const handleZoomReset = useCallback(() => setZoom(1.0), []);
+  const setZoom = useCallback<Dispatch<SetStateAction<number>>>((next) => {
+    hasManualZoomRef.current = true;
+    setZoomState(next);
+  }, []);
+  const handleZoomIn = useCallback(() => {
+    hasManualZoomRef.current = true;
+    setZoomState((prev) => Math.min(Number((prev + 0.15).toFixed(2)), 5.0));
+  }, []);
+  const handleZoomOut = useCallback(() => {
+    hasManualZoomRef.current = true;
+    setZoomState((prev) => Math.max(Number((prev - 0.15).toFixed(2)), 0.25));
+  }, []);
+  const handleZoomReset = useCallback(() => {
+    hasManualZoomRef.current = false;
+    setZoomState(defaultZoomScale);
+  }, [defaultZoomScale]);
   const handleFitWidth = useCallback(() => {
+    hasManualZoomRef.current = true;
     window.dispatchEvent(new CustomEvent('sciencebatch:fit-width'));
   }, []);
 
