@@ -54,7 +54,8 @@
   "export": {
     "noPdf": "No compiled PDF available to export",
     "pdfExportFailed": "Failed to export PDF",
-    "zipExportFailed": "Failed to export ZIP archive"
+    "zipExportFailed": "Failed to export ZIP archive",
+    "docxExportFailed": "Failed to export Word document"
   },
   "resources": {
     "operationFailed": "The resource operation failed.",
@@ -223,7 +224,23 @@
         "open_zip_failed": "Failed to open ZIP archive.",
         "read_zip_failed": "Failed to read ZIP archive.",
         "extract_failed": "Failed to extract ZIP archive.",
-        "save_pdf_failed": "Failed to save PDF file."
+        "save_pdf_failed": "Failed to save PDF file.",
+        "pandoc_not_found": "Pandoc is not installed or could not be found. Enable Word export in Project Resources.",
+        "pandoc_unsupported_version": "The detected Pandoc version is too old (version 3.1.2 or newer is required).",
+        "pandoc_unsupported_version_detailed": "Pandoc {{found}} is unsupported (minimum required: {{minimum}}).",
+        "pandoc_failed": "Pandoc conversion failed.",
+        "pandoc_failed_detailed": "Pandoc conversion failed: {{detail}}",
+        "pandoc_timeout": "Pandoc conversion timed out before completing.",
+        "pandoc_checksum_mismatch": "Downloaded Pandoc archive failed SHA-256 verification.",
+        "pandoc_download_failed": "Failed to download Pandoc.",
+        "pandoc_extract_failed": "Failed to extract the downloaded Pandoc archive.",
+        "pandoc_cancelled": "Pandoc installation was cancelled.",
+        "pandoc_unsupported_platform": "Automatic Pandoc installation is not supported on this platform.",
+        "pandoc_empty_output": "Pandoc did not produce a valid .docx output file.",
+        "app_dir_unavailable": "Unable to resolve the local application data directory.",
+        "invalid_job_id": "Pandoc install job identifier is invalid.",
+        "invalid_reference_doc": "The selected reference .docx document is missing or unreadable.",
+        "invalid_engine": "Unsupported document engine for Word export."
       },
       "git": {
         "locked": "Another Git operation is already running for this repository.",

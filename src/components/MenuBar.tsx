@@ -41,10 +41,13 @@ import {
   RefreshCw,
   SlidersHorizontal,
   Settings,
+  FileOutput,
+  Wrench,
 } from 'lucide-react';
 import { RecentProject } from '../types';
 import { DEFAULT_KEYMAPS, formatBindingForDisplay } from '../settings/keymaps';
 import { DEFAULT_UI_ZOOM_PERCENT, type KeymapSettings } from '../types/settings';
+import type { PandocModel } from '../hooks/usePandoc';
 
 export type EditorMenuAction = 'cut' | 'copy' | 'paste' | 'comment' | 'commandPalette';
 
@@ -96,6 +99,9 @@ interface MenuBarProps {
   onEditorAction?: (action: EditorMenuAction) => void;
   onCheckForUpdates?: () => void;
   isCheckingForUpdates?: boolean;
+  pandoc?: PandocModel;
+  onExportDocx?: () => void;
+  onOpenWordExportSetup?: () => void;
 }
 
 export const MenuBar: React.FC<MenuBarProps> = ({
@@ -146,6 +152,9 @@ export const MenuBar: React.FC<MenuBarProps> = ({
   onEditorAction,
   onCheckForUpdates,
   isCheckingForUpdates = false,
+  pandoc,
+  onExportDocx,
+  onOpenWordExportSetup,
 }) => {
   const { t } = useTranslation(['menu', 'common']);
   const resolvedHasProjectFolder = hasProjectFolder ?? hasOpenProject;
@@ -185,6 +194,12 @@ export const MenuBar: React.FC<MenuBarProps> = ({
       document.removeEventListener('keydown', handleEscape);
     };
   }, [activeMenu]);
+
+  useEffect(() => {
+    if (showExportSubmenu) {
+      void pandoc?.ensureChecked();
+    }
+  }, [showExportSubmenu, pandoc?.ensureChecked]);
 
   const MENU_ORDER = ['file', 'edit', 'view', 'tools', 'help'] as const;
 
@@ -490,6 +505,46 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                           <span>{t('menu:file.exportZip')}</span>
                         </div>
                       </button>
+
+                      {pandoc?.status?.available && onExportDocx ? (
+                        <button
+                          type="button"
+                          className="menu-dropdown-item"
+                          title={t('menu:file.exportDocxTooltip')}
+                          onClick={() => { onExportDocx(); closeMenu(); }}
+                        >
+                          <div className="menu-item-left">
+                            <span className="menu-item-icon" aria-hidden="true">
+                              <FileOutput size={14} className="icon-docx" />
+                            </span>
+                            <span>{t('menu:file.exportDocx')}</span>
+                          </div>
+                        </button>
+                      ) : pandoc && !pandoc.status?.available ? (
+                        <>
+                          <div className="menu-divider" />
+                          <button
+                            type="button"
+                            className="menu-dropdown-item"
+                            title={
+                              pandoc.status?.detectedUnsupportedVersion
+                                ? t('menu:file.enableWordExportUnsupportedTooltip', {
+                                    version: pandoc.status.detectedUnsupportedVersion,
+                                    minimum: pandoc.status.minimumVersion,
+                                  })
+                                : t('menu:file.enableWordExportTooltip')
+                            }
+                            onClick={() => { onOpenWordExportSetup?.(); closeMenu(); }}
+                          >
+                            <div className="menu-item-left">
+                              <span className="menu-item-icon" aria-hidden="true">
+                                <Wrench size={14} />
+                              </span>
+                              <span>{t('menu:file.enableWordExport')}</span>
+                            </div>
+                          </button>
+                        </>
+                      ) : null}
                     </div>
                   )}
                 </div>

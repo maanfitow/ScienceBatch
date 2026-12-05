@@ -112,6 +112,7 @@
     "tabsAria": "Project resource views",
     "projectTab": "Project",
     "cacheTab": "Shared Cache",
+    "toolsTab": "Export Tools",
     "statusAria": "Project resource status",
     "typstReadyTitle": "Typst Engine Ready",
     "typstNote": "Typst assets and system fonts are bundled with ScienceBatch. No package downloads are needed.",
@@ -197,5 +198,48 @@
       "removableCount_other": "{{count}} removable on this page",
       "removeSelected": "Remove selected"
     }
+  },
+  "pandoc": {
+    "title": "Word (.docx) Export · Pandoc",
+    "subtitle": "Convert LaTeX and Typst projects into editable Word documents.",
+    "statusAria": "Pandoc export tool status",
+    "badges": {
+      "checking": "Checking…",
+      "readyBundled": "Ready · Bundled",
+      "readyManaged": "Ready · Managed",
+      "readySystem": "Ready · System PATH",
+      "unsupported": "Unsupported version",
+      "notInstalled": "Not installed"
+    },
+    "versionLabel": "Version",
+    "pathLabel": "Executable",
+    "managedSizeLabel": "Managed size",
+    "unsupportedWarning": "Found Pandoc {{version}} on PATH, but ScienceBatch requires Pandoc {{minimum}} or newer.",
+    "notInstalledNote": "Pandoc is required to export documents as Word (.docx). Install a verified managed copy or install Pandoc {{minimum}}+ on your system PATH.",
+    "unsupportedPlatformNote": "Automatic Pandoc download is unavailable on this platform. Install Pandoc {{minimum}}+ on your system PATH, then re-check.",
+    "installButton": "Install Pandoc {{version}}",
+    "installButtonWithSize": "Install Pandoc {{version}} ({{size}})",
+    "sha256Verified": "SHA-256 verified",
+    "installingTitle": "Installing Pandoc {{version}}…",
+    "installProgressAria": "Pandoc installation progress",
+    "installBytes": "{{downloaded}} of {{total}}",
+    "phases": {
+      "starting": "Preparing Pandoc download…",
+      "downloading": "Downloading Pandoc…",
+      "verifying": "Verifying SHA-256 checksum…",
+      "extracting": "Extracting Pandoc binary…",
+      "finished": "Pandoc installed"
+    },
+    "recheckPath": "Re-check PATH",
+    "rechecking": "Checking…",
+    "removeManaged": "Remove managed copy",
+    "referenceDocLabel": "Reference Document (.docx)",
+    "referenceDocDescription": "Optional Word file whose styles and formatting Pandoc applies when generating .docx exports.",
+    "referenceDocNone": "None selected (using Pandoc default styles)",
+    "chooseReferenceDoc": "Choose .docx…",
+    "clearReferenceDoc": "Clear",
+    "chooseReferenceDocTitle": "Choose Reference Word Document (.docx)",
+    "docxFilterName": "Word Document (*.docx)",
+    "attribution": "Pandoc {{version}} · GPL-2.0-or-later · Executed as an external CLI subprocess."
   }
 }

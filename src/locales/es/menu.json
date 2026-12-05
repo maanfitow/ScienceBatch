@@ -33,6 +33,11 @@
     "exportPdfTooltipDisabled": "Compila el documento primero para exportar el PDF",
     "exportPdf": "Documento PDF (.pdf)",
     "exportZip": "Archivo de código fuente (.zip)",
+    "exportDocx": "Documento de Word (.docx)...",
+    "exportDocxTooltip": "Exportar documento como Microsoft Word (.docx) usando Pandoc",
+    "enableWordExport": "Habilitar exportación a Word (Pandoc)…",
+    "enableWordExportTooltip": "La exportación a Word (.docx) requiere Pandoc 3.1.2 o superior. Abre Herramientas de exportación para configurar Pandoc.",
+    "enableWordExportUnsupportedTooltip": "La versión detectada de Pandoc ({{version}}) es anterior a {{minimum}}. Abre Herramientas de exportación para instalar o configurar una versión compatible.",
     "closeTab": "Cerrar pestaña",
     "closeAllUnpinned": "Cerrar todas las no fijadas",
     "closeProject": "Cerrar proyecto (Inicio)"
@@ -143,7 +148,16 @@
     "downloadPdfDesc": "Documento maquetado (.pdf)",
     "downloadZipTooltip": "Empaquetar todos los archivos fuente y recursos del proyecto en un archivo ZIP",
     "downloadZipTitle": "Descargar código fuente",
-    "downloadZipDesc": "Archivo completo del proyecto (.zip)"
+    "downloadZipDesc": "Archivo completo del proyecto (.zip)",
+    "downloadDocxTitle": "Descargar como Word",
+    "downloadDocxDesc": "Documento editable (.docx)",
+    "downloadDocxTooltip": "Convertir documento a Word (.docx) con Pandoc",
+    "wordExportRequiresPandoc": "La exportación a Word (.docx) requiere Pandoc.",
+    "wordExportRequiresPandocWithSize": "La exportación a Word (.docx) requiere Pandoc ({{size}}).",
+    "wordExportUnsupportedHint": "La versión detectada de Pandoc ({{version}}) no es compatible (requiere {{minimum}}+).",
+    "enableWordExportButton": "Habilitar exportación a Word…",
+    "recheckPathButton": "Recomprobar PATH",
+    "recheckingPathButton": "Comprobando…"
   },
   "welcome": {
     "subtitle": "Entorno de composición local de alto rendimiento para <strong>LaTeX</strong> y <strong>Typst</strong>.",

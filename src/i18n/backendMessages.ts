@@ -287,6 +287,25 @@ function translateByNamespacedCode(code: string, englishBody: string): string | 
     }
   }
 
+  if (code === 'export.pandoc_unsupported_version') {
+    const match = /(\d+\.\d+(?:\.\d+)?).*?(?:minimum|required|>=)\s*(\d+\.\d+(?:\.\d+)?)/i.exec(englishBody);
+    if (match) {
+      return i18n.t('errors:backend.codes.export.pandoc_unsupported_version_detailed', {
+        found: match[1],
+        minimum: match[2],
+      });
+    }
+  }
+
+  if (code === 'export.pandoc_failed') {
+    const match = /^[^:]+:\s*(.+)$/s.exec(englishBody);
+    if (match && match[1].trim().length > 0) {
+      return i18n.t('errors:backend.codes.export.pandoc_failed_detailed', {
+        detail: match[1].trim(),
+      });
+    }
+  }
+
   const key = `errors:backend.codes.${code}`;
   if (i18n.exists(key)) {
     return i18n.t(key as never) as unknown as string;

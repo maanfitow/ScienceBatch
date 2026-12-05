@@ -307,7 +307,12 @@
     "exportZipTitle": "Export Project as ZIP Archive",
     "zipFilterName": "ZIP Archive",
     "packagingZip": "Packaging project archive...",
-    "zipExported": "Project archive exported successfully"
+    "zipExported": "Project archive exported successfully",
+    "exportDocxTitle": "Export Document as Word (.docx)",
+    "docxFilterName": "Word Document",
+    "exportingDocx": "Exporting document to Word (.docx)...",
+    "docxExported": "Word document exported successfully",
+    "docxExportedWithWarnings": "Word document exported with warnings"
   },
   "resources": {
     "untitledWorkspace": "Untitled workspace",

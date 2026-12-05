@@ -15,10 +15,13 @@ import {
   Sidebar,
   RefreshCw,
   Archive,
-  ChevronDown
+  ChevronDown,
+  FileOutput,
 } from 'lucide-react';
 import { DEFAULT_KEYMAPS, formatBindingForDisplay } from '../settings/keymaps';
 import type { KeymapSettings } from '../types/settings';
+import type { PandocModel } from '../hooks/usePandoc';
+import { formatBytes } from './resourceUtils';
 
 interface ToolbarProps {
   onCompile: () => void;
@@ -40,6 +43,9 @@ interface ToolbarProps {
   onToggleSidebar: () => void;
   hasOpenProject: boolean;
   keymaps?: KeymapSettings;
+  pandoc?: PandocModel;
+  onExportDocx?: () => void;
+  onOpenWordExportSetup?: () => void;
 }
 
 export const Toolbar: React.FC<ToolbarProps> = ({
@@ -62,6 +68,9 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   onToggleSidebar,
   hasOpenProject,
   keymaps = DEFAULT_KEYMAPS,
+  pandoc,
+  onExportDocx,
+  onOpenWordExportSetup,
 }) => {
   const { t } = useTranslation(['menu', 'common']);
   const [isExportOpen, setIsExportOpen] = useState(false);
@@ -238,7 +247,13 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           <button
             type="button"
             className={`btn btn-secondary export-btn ${isExportOpen ? 'btn-active' : ''}`}
-            onClick={() => setIsExportOpen(!isExportOpen)}
+            onClick={() => {
+              const nextOpen = !isExportOpen;
+              setIsExportOpen(nextOpen);
+              if (nextOpen) {
+                void pandoc?.ensureChecked();
+              }
+            }}
             title={t('menu:toolbar.exportTooltip')}
             aria-haspopup="menu"
             aria-expanded={isExportOpen}
@@ -290,6 +305,70 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                   </div>
                 </div>
               </button>
+
+              {pandoc?.status?.available && onExportDocx && (
+                <button
+                  type="button"
+                  className="toolbar-dropdown-item"
+                  onClick={() => {
+                    onExportDocx();
+                    setIsExportOpen(false);
+                  }}
+                  title={t('menu:toolbar.downloadDocxTooltip')}
+                >
+                  <div className="toolbar-item-left">
+                    <FileOutput size={15} className="icon-docx shrink-0" />
+                    <div className="toolbar-item-text">
+                      <span className="toolbar-item-title">{t('menu:toolbar.downloadDocxTitle')}</span>
+                      <span className="toolbar-item-desc">{t('menu:toolbar.downloadDocxDesc')}</span>
+                    </div>
+                  </div>
+                </button>
+              )}
+
+              {pandoc && !pandoc.status?.available && (
+                <>
+                  <div className="dropdown-divider" />
+                  <div className="toolbar-export-footer-hint">
+                    <p className="toolbar-export-footer-copy">
+                      {pandoc.status?.detectedUnsupportedVersion
+                        ? t('menu:toolbar.wordExportUnsupportedHint', {
+                            version: pandoc.status.detectedUnsupportedVersion,
+                            minimum: pandoc.status.minimumVersion,
+                          })
+                        : pandoc.status?.downloadSizeBytes != null
+                          ? t('menu:toolbar.wordExportRequiresPandocWithSize', {
+                              size: formatBytes(pandoc.status.downloadSizeBytes),
+                            })
+                          : t('menu:toolbar.wordExportRequiresPandoc')}
+                    </p>
+                    <div className="toolbar-export-footer-actions">
+                      <button
+                        type="button"
+                        className="toolbar-export-setup-btn"
+                        onClick={() => {
+                          onOpenWordExportSetup?.();
+                          setIsExportOpen(false);
+                        }}
+                      >
+                        {t('menu:toolbar.enableWordExportButton')}
+                      </button>
+                      <button
+                        type="button"
+                        className="toolbar-export-recheck-btn"
+                        disabled={pandoc.isChecking}
+                        onClick={() => {
+                          void pandoc.recheck();
+                        }}
+                      >
+                        {pandoc.isChecking
+                          ? t('menu:toolbar.recheckingPathButton')
+                          : t('menu:toolbar.recheckPathButton')}
+                      </button>
+                    </div>
+                  </div>
+                </>
+              )}
             </div>
           )}
         </div>

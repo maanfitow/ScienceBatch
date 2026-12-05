@@ -54,7 +54,8 @@
   "export": {
     "noPdf": "No hay ningún PDF compilado disponible para exportar",
     "pdfExportFailed": "No se pudo exportar el PDF",
-    "zipExportFailed": "No se pudo exportar el archivo ZIP"
+    "zipExportFailed": "No se pudo exportar el archivo ZIP",
+    "docxExportFailed": "No se pudo exportar el documento de Word"
   },
   "resources": {
     "operationFailed": "La operación de recursos falló.",
@@ -223,7 +224,23 @@
         "open_zip_failed": "No se pudo abrir el archivo ZIP.",
         "read_zip_failed": "No se pudo leer el archivo ZIP.",
         "extract_failed": "No se pudo extraer el archivo ZIP.",
-        "save_pdf_failed": "No se pudo guardar el archivo PDF."
+        "save_pdf_failed": "No se pudo guardar el archivo PDF.",
+        "pandoc_not_found": "Pandoc no está instalado o no se pudo encontrar. Habilita la exportación a Word en Recursos del proyecto.",
+        "pandoc_unsupported_version": "La versión de Pandoc detectada es demasiado antigua (se requiere la versión 3.1.2 o superior).",
+        "pandoc_unsupported_version_detailed": "Pandoc {{found}} no es compatible (mínimo requerido: {{minimum}}).",
+        "pandoc_failed": "Falló la conversión con Pandoc.",
+        "pandoc_failed_detailed": "Falló la conversión con Pandoc: {{detail}}",
+        "pandoc_timeout": "La conversión con Pandoc agotó el tiempo de espera antes de completarse.",
+        "pandoc_checksum_mismatch": "El archivo descargado de Pandoc falló la verificación SHA-256.",
+        "pandoc_download_failed": "No se pudo descargar Pandoc.",
+        "pandoc_extract_failed": "No se pudo extraer el archivo descargado de Pandoc.",
+        "pandoc_cancelled": "Se canceló la instalación de Pandoc.",
+        "pandoc_unsupported_platform": "La instalación automática de Pandoc no es compatible con esta plataforma.",
+        "pandoc_empty_output": "Pandoc no generó un archivo .docx de salida válido.",
+        "app_dir_unavailable": "No se pudo resolver el directorio local de datos de la aplicación.",
+        "invalid_job_id": "El identificador de la tarea de instalación de Pandoc no es válido.",
+        "invalid_reference_doc": "El documento de referencia .docx seleccionado falta o no se puede leer.",
+        "invalid_engine": "Motor de documento no compatible para la exportación a Word."
       },
       "git": {
         "locked": "Ya hay otra operación de Git en curso para este repositorio.",

@@ -6,6 +6,15 @@ import { toast } from 'sonner';
 import { EngineType } from '../types';
 import i18n from '../i18n';
 import { translateBackendError } from '../i18n/backendMessages';
+import { extractPdfVisualProfile } from '../components/pdfVisualProfile';
+
+interface DocxExportResult {
+  outputPath: string;
+  engine: string;
+  pandocVersion: string;
+  pandocSource: string;
+  warnings: string[];
+}
 
 export function useExport() {
   const resolveDefaultExportPath = useCallback(async (projectRoot: string | null, defaultFileName: string): Promise<string> => {
@@ -111,8 +120,82 @@ export function useExport() {
     }
   }, [resolveDefaultExportPath]);
 
+  const exportDocx = useCallback(async (options: {
+    projectRoot: string | null;
+    projectName: string;
+    mainFile: string;
+    sourceCode: string;
+    overlays?: Record<string, string>;
+    engine: EngineType;
+    referenceDoc?: string | null;
+    pdfBytes?: Uint8Array | null;
+    compileForReference?: () => Promise<Uint8Array | null>;
+  }) => {
+    try {
+      const defaultName = `${options.projectName || 'document'}.docx`;
+      const initialPath = await resolveDefaultExportPath(options.projectRoot, defaultName);
+      const filePath = await save({
+        title: i18n.t('editor:export.exportDocxTitle'),
+        defaultPath: initialPath,
+        filters: [{ name: i18n.t('editor:export.docxFilterName'), extensions: ['docx'] }],
+      });
+
+      if (!filePath) return;
+
+      toast.loading(i18n.t('editor:export.exportingDocx'), { id: 'export-docx' });
+
+      let effectivePdfBytes = options.pdfBytes && options.pdfBytes.length > 0 ? options.pdfBytes : null;
+      if (!effectivePdfBytes && options.compileForReference) {
+        try {
+          const compiled = await options.compileForReference();
+          if (compiled && compiled.length > 0) {
+            effectivePdfBytes = compiled;
+          }
+        } catch {
+          // Fall back gracefully to source-only DOCX export if on-demand compile fails.
+        }
+      }
+
+      const visualProfile = effectivePdfBytes
+        ? await extractPdfVisualProfile(effectivePdfBytes).catch(() => null)
+        : null;
+
+      const result = await invoke<DocxExportResult>('export_project_to_docx', {
+        request: {
+          destPath: filePath,
+          engine: options.engine,
+          projectDir: options.projectRoot,
+          mainFile: options.mainFile,
+          sourceContent: options.sourceCode,
+          overlays: options.overlays,
+          referenceDoc: options.referenceDoc || null,
+          visualProfile,
+        },
+      });
+
+      if (result?.warnings && result.warnings.length > 0) {
+        toast.success(i18n.t('editor:export.docxExportedWithWarnings'), {
+          id: 'export-docx',
+          description: `${filePath} — ${result.warnings[0]}`,
+        });
+      } else {
+        toast.success(i18n.t('editor:export.docxExported'), {
+          id: 'export-docx',
+          description: filePath,
+        });
+      }
+    } catch (err: unknown) {
+      console.error('Failed to export DOCX:', err);
+      toast.error(i18n.t('errors:export.docxExportFailed'), {
+        id: 'export-docx',
+        description: translateBackendError(err),
+      });
+    }
+  }, [resolveDefaultExportPath]);
+
   return {
     downloadPdf,
     exportZip,
+    exportDocx,
   };
 }

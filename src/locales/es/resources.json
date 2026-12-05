@@ -112,6 +112,7 @@
     "tabsAria": "Vistas de recursos del proyecto",
     "projectTab": "Proyecto",
     "cacheTab": "Caché compartida",
+    "toolsTab": "Herramientas de exportación",
     "statusAria": "Estado de los recursos del proyecto",
     "typstReadyTitle": "Motor Typst listo",
     "typstNote": "Los recursos de Typst y las fuentes del sistema vienen integrados con ScienceBatch. No se requiere descargar paquetes.",
@@ -197,5 +198,48 @@
       "removableCount_other": "{{count}} eliminables en esta página",
       "removeSelected": "Eliminar selección"
     }
+  },
+  "pandoc": {
+    "title": "Exportación a Word (.docx) · Pandoc",
+    "subtitle": "Convierte proyectos de LaTeX y Typst en documentos editables de Word.",
+    "statusAria": "Estado de la herramienta de exportación Pandoc",
+    "badges": {
+      "checking": "Comprobando…",
+      "readyBundled": "Listo · Integrado",
+      "readyManaged": "Listo · Gestionado",
+      "readySystem": "Listo · PATH del sistema",
+      "unsupported": "Versión no compatible",
+      "notInstalled": "No instalado"
+    },
+    "versionLabel": "Versión",
+    "pathLabel": "Ejecutable",
+    "managedSizeLabel": "Tamaño gestionado",
+    "unsupportedWarning": "Se encontró Pandoc {{version}} en PATH, pero ScienceBatch requiere Pandoc {{minimum}} o superior.",
+    "notInstalledNote": "Pandoc es necesario para exportar documentos como Word (.docx). Instala una copia gestionada verificada o instala Pandoc {{minimum}}+ en el PATH del sistema.",
+    "unsupportedPlatformNote": "La descarga automática de Pandoc no está disponible en esta plataforma. Instala Pandoc {{minimum}}+ en el PATH del sistema y vuelve a comprobar.",
+    "installButton": "Instalar Pandoc {{version}}",
+    "installButtonWithSize": "Instalar Pandoc {{version}} ({{size}})",
+    "sha256Verified": "Verificado con SHA-256",
+    "installingTitle": "Instalando Pandoc {{version}}…",
+    "installProgressAria": "Progreso de la instalación de Pandoc",
+    "installBytes": "{{downloaded}} de {{total}}",
+    "phases": {
+      "starting": "Preparando la descarga de Pandoc…",
+      "downloading": "Descargando Pandoc…",
+      "verifying": "Verificando suma SHA-256…",
+      "extracting": "Extrayendo binario de Pandoc…",
+      "finished": "Pandoc instalado"
+    },
+    "recheckPath": "Recomprobar PATH",
+    "rechecking": "Comprobando…",
+    "removeManaged": "Eliminar copia gestionada",
+    "referenceDocLabel": "Documento de referencia (.docx)",
+    "referenceDocDescription": "Archivo de Word opcional cuyos estilos y formato aplica Pandoc al generar exportaciones .docx.",
+    "referenceDocNone": "Ninguno seleccionado (usando estilos predeterminados de Pandoc)",
+    "chooseReferenceDoc": "Elegir .docx…",
+    "clearReferenceDoc": "Limpiar",
+    "chooseReferenceDocTitle": "Elegir documento de Word de referencia (.docx)",
+    "docxFilterName": "Documento de Word (*.docx)",
+    "attribution": "Pandoc {{version}} · GPL-2.0-or-later · Ejecutado como subproceso CLI externo."
   }
 }
