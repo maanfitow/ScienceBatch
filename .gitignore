@@ -45,6 +45,7 @@ src-tauri/binaries/sciencebatch-cli-*
 !.vscode/extensions.json
 !.vscode/settings.json
 .idea/
+.openidea/
 *.sublime-project
 *.sublime-workspace
 .DS_Store

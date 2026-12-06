@@ -2,6 +2,7 @@ pub mod automation;
 pub mod commands;
 pub mod compiler;
 pub mod diagnostics;
+pub mod export;
 pub mod fs;
 pub mod types;
 
@@ -56,6 +57,7 @@ pub fn run() {
             commands::files::delete_project_path,
             commands::files::duplicate_project_path,
             commands::files::reveal_in_file_manager,
+            commands::files::open_exported_file,
             commands::files::import_file_to_project,
             commands::files::validate_recent_paths,
             commands::files::open_external_url,
@@ -68,6 +70,11 @@ pub fn run() {
             commands::updates::check_for_updates,
             commands::export::import_project_from_zip,
             commands::export::export_project_to_zip,
+            commands::export::get_pandoc_status,
+            commands::export::install_managed_pandoc,
+            commands::export::cancel_pandoc_install,
+            commands::export::remove_managed_pandoc,
+            commands::export::export_project_to_docx,
             commands::git::get_git_status,
             commands::git::get_git_diff,
             commands::git::initialize_git_repository,

@@ -12,6 +12,16 @@ The current multi-gigabyte total comes mainly from the complete resource bundle.
 
 All MB/GB values below use decimal units. Download archives, logical file payloads, and allocated filesystem space are distinct measurements. System GTK/WebKit dependencies, user documents, exported PDFs, and future cache growth are excluded.
 
+### Optional & Portable Word (`.docx`) Export Tooling (`Pandoc 3.14`)
+
+Measured from the official upstream GitHub release (`jgm/pandoc` tag `3.14`, minimum supported version `>= 3.1.2`, `GPL-2.0-or-later` aggregate binary):
+
+| Item | Bytes | Meaning |
+| --- | ---: | --- |
+| `pandoc-3.14-linux-amd64.tar.gz` | 36,635,549 | `34.94 MiB` upstream release archive (SHA-256 `c5f4720cdefb3f7bdc5d07202ef579feef0d1370773c873804dd8fdaa8c4f1b8`), bundled into portable `.AppImage` or downloaded on demand into `Project Resources` |
+| `pandoc-3.14-windows-x86_64.zip` | 43,614,099 | `41.59 MiB` upstream release archive (SHA-256 `0144b96e8c7b023fd382ec5ef5bdc475e873f1019d6fa72502492df2c9a94a3b`), bundled into Windows portable `.zip` or optionally installed via NSIS post-install / `Project Resources` |
+| Standard installer delta (`.deb`, `.msi`, NSIS `.exe` base payload) | 0 | `+0 MB` base installer payload and zero startup/idle RAM overhead; installers remain strictly offline-clean when optional Word export is declined |
+
 | Item | Bytes | Meaning |
 | --- | ---: | --- |
 | Current debug `.deb` (2026-10-08 baseline) | 132,534,018 | Historical debug installer archive, not a production release |
