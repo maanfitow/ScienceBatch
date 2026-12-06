@@ -56,7 +56,9 @@
     "pdfExportFailed": "Failed to export PDF",
     "zipExportFailed": "Failed to export ZIP archive",
     "docxExportFailed": "Failed to export Word document",
-    "noPdfForDocx": "Compile the document first before exporting to Word (.docx)."
+    "noPdfForDocx": "Compile the document first before exporting to Word (.docx).",
+    "openFileFailed": "Failed to open exported file",
+    "revealFileFailed": "Failed to open containing folder"
   },
   "resources": {
     "operationFailed": "The resource operation failed.",
@@ -211,6 +213,10 @@
         "cannot_duplicate_into_self": "Cannot duplicate a directory into a subdirectory of itself.",
         "duplicate_failed": "Failed to duplicate path.",
         "reveal_failed": "Failed to reveal path in file manager.",
+        "not_a_file": "Path is not a regular file.",
+        "unsupported_file_type": "Opening this file type is not supported.",
+        "open_file_failed": "Failed to open file with the default application.",
+        "task_failed": "File action task failed unexpectedly.",
         "unsupported_url": "Unsupported or unsafe URL protocol.",
         "browser_open_failed": "Failed to launch system browser."
       },

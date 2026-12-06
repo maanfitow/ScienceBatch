@@ -6094,3 +6094,163 @@ html, body, #root {
 [data-sonner-toaster] [data-sonner-toast][data-type='info'] [data-icon] {
   color: var(--status-info) !important;
 }
+
+/* Actionable Export Success Toast */
+[data-sonner-toaster] [data-sonner-toast].export-success-toast {
+  align-items: flex-start !important;
+  padding: 14px 16px !important;
+  gap: 10px !important;
+}
+
+[data-sonner-toaster] [data-sonner-toast].export-success-toast [data-icon] {
+  margin-top: 2px;
+}
+
+[data-sonner-toaster] [data-sonner-toast].export-success-toast [data-content] {
+  min-width: 0;
+  width: 100%;
+  gap: 6px;
+}
+
+[data-sonner-toaster] [data-sonner-toast].export-success-toast [data-title] {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+}
+
+[data-sonner-toaster] [data-sonner-toast].export-success-toast [data-description] {
+  min-width: 0;
+  width: 100%;
+}
+
+.export-toast-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  margin-top: 2px;
+}
+
+.export-toast-path {
+  background: var(--bg-primary);
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  padding: 6px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.export-toast-filename {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.export-toast-dir {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  line-height: 1.35;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.export-toast-warning {
+  font-size: 11.5px;
+  line-height: 1.38;
+  color: var(--status-warning);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.export-toast-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+
+.export-toast-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, opacity 0.12s ease;
+}
+
+.export-toast-btn svg {
+  pointer-events: none;
+  flex-shrink: 0;
+}
+
+.export-toast-btn span {
+  pointer-events: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.export-toast-btn:active:not(:disabled) {
+  opacity: 0.85;
+}
+
+.export-toast-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.export-toast-btn:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 1px;
+}
+
+.export-toast-btn-primary {
+  background: var(--status-success-bg);
+  color: var(--text-primary);
+  border: 1px solid var(--status-success-border);
+}
+
+.export-toast-btn-primary svg {
+  color: var(--status-success);
+}
+
+.export-toast-btn-primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--status-success) 16%, var(--status-success-bg));
+  border-color: var(--status-success);
+}
+
+.export-toast-btn-secondary {
+  background: transparent;
+  color: var(--text-secondary);
+  border: 1px solid var(--border-color);
+}
+
+.export-toast-btn-secondary:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: var(--control-border);
+  color: var(--text-primary);
+}

@@ -56,7 +56,9 @@
     "pdfExportFailed": "No se pudo exportar el PDF",
     "zipExportFailed": "No se pudo exportar el archivo ZIP",
     "docxExportFailed": "No se pudo exportar el documento de Word",
-    "noPdfForDocx": "Compila el documento primero antes de exportar a Word (.docx)."
+    "noPdfForDocx": "Compila el documento primero antes de exportar a Word (.docx).",
+    "openFileFailed": "No se pudo abrir el archivo exportado",
+    "revealFileFailed": "No se pudo abrir la carpeta contenedora"
   },
   "resources": {
     "operationFailed": "La operación de recursos falló.",
@@ -211,6 +213,10 @@
         "cannot_duplicate_into_self": "No se puede duplicar un directorio dentro de un subdirectorio de sí mismo.",
         "duplicate_failed": "No se pudo duplicar la ruta.",
         "reveal_failed": "No se pudo mostrar la ruta en el explorador de archivos.",
+        "not_a_file": "La ruta no es un archivo regular.",
+        "unsupported_file_type": "No se admite abrir este tipo de archivo.",
+        "open_file_failed": "No se pudo abrir el archivo con la aplicación predeterminada.",
+        "task_failed": "La tarea de acción de archivo falló inesperadamente.",
         "unsupported_url": "Protocolo de URL no compatible o inseguro.",
         "browser_open_failed": "No se pudo abrir el navegador del sistema."
       },

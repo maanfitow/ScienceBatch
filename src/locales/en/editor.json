@@ -313,7 +313,11 @@
     "exportingDocx": "Exporting document to Word (.docx)...",
     "docxExported": "Word document exported successfully",
     "docxExportedWithWarnings": "Word document exported with warnings",
-    "docxLatexMacroFallbackWarning": "Retried with LaTeX macro expansion disabled because custom preamble/package definitions could not be parsed by Pandoc."
+    "docxLatexMacroFallbackWarning": "Retried with LaTeX macro expansion disabled because custom preamble/package definitions could not be parsed by Pandoc.",
+    "openFile": "Open file",
+    "showInFolder": "Show in folder",
+    "openFileTooltip": "Open exported file with the default application",
+    "showInFolderTooltip": "Reveal and select the exported file in your file manager"
   },
   "resources": {
     "untitledWorkspace": "Untitled workspace",

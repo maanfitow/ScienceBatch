@@ -57,6 +57,7 @@ pub fn run() {
             commands::files::delete_project_path,
             commands::files::duplicate_project_path,
             commands::files::reveal_in_file_manager,
+            commands::files::open_exported_file,
             commands::files::import_file_to_project,
             commands::files::validate_recent_paths,
             commands::files::open_external_url,

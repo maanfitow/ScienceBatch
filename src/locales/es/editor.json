@@ -313,7 +313,11 @@
     "exportingDocx": "Exportando documento a Word (.docx)...",
     "docxExported": "Documento de Word exportado correctamente",
     "docxExportedWithWarnings": "Documento de Word exportado con advertencias",
-    "docxLatexMacroFallbackWarning": "Se reintentó con la expansión de macros LaTeX desactivada porque Pandoc no pudo analizar definiciones personalizadas del preámbulo o paquetes."
+    "docxLatexMacroFallbackWarning": "Se reintentó con la expansión de macros LaTeX desactivada porque Pandoc no pudo analizar definiciones personalizadas del preámbulo o paquetes.",
+    "openFile": "Abrir archivo",
+    "showInFolder": "Ver en carpeta",
+    "openFileTooltip": "Abrir el archivo exportado con la aplicación predeterminada",
+    "showInFolderTooltip": "Mostrar y seleccionar el archivo exportado en el explorador de archivos"
   },
   "resources": {
     "untitledWorkspace": "Espacio de trabajo sin título",

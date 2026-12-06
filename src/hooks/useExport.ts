@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { createElement, useCallback } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { save } from '@tauri-apps/plugin-dialog';
 import { join, documentDir } from '@tauri-apps/api/path';
@@ -7,6 +7,7 @@ import { EngineType } from '../types';
 import i18n from '../i18n';
 import { translateBackendError, translateExportWarning } from '../i18n/backendMessages';
 import { extractPdfVisualProfile } from '../components/pdfVisualProfile';
+import { ExportSuccessToast } from '../components/ExportSuccessToast';
 
 interface DocxExportResult {
   outputPath: string;
@@ -14,6 +15,22 @@ interface DocxExportResult {
   pandocVersion: string;
   pandocSource: string;
   warnings: string[];
+}
+
+function showExportSuccessToast(
+  title: string,
+  filePath: string,
+  options?: { id?: string; warning?: string | null },
+) {
+  toast.success(title, {
+    id: options?.id,
+    duration: 8000,
+    className: 'export-success-toast',
+    description: createElement(ExportSuccessToast, {
+      filePath,
+      warning: options?.warning ?? null,
+    }),
+  });
 }
 
 export function useExport() {
@@ -62,7 +79,7 @@ export function useExport() {
         bytes: Array.from(pdfBytes),
       });
 
-      toast.success(i18n.t('editor:export.pdfSaved'), { description: filePath });
+      showExportSuccessToast(i18n.t('editor:export.pdfSaved'), filePath);
     } catch (err: unknown) {
       console.warn('Native save dialog error, falling back:', err);
       try {
@@ -107,9 +124,8 @@ export function useExport() {
         engine,
       });
 
-      toast.success(i18n.t('editor:export.zipExported'), {
+      showExportSuccessToast(i18n.t('editor:export.zipExported'), filePath, {
         id: 'export-zip',
-        description: filePath,
       });
     } catch (err: unknown) {
       console.error('Failed to export ZIP:', err);
@@ -165,15 +181,15 @@ export function useExport() {
         },
       });
 
+      const savedPath = result?.outputPath || filePath;
       if (result?.warnings && result.warnings.length > 0) {
-        toast.success(i18n.t('editor:export.docxExportedWithWarnings'), {
+        showExportSuccessToast(i18n.t('editor:export.docxExportedWithWarnings'), savedPath, {
           id: 'export-docx',
-          description: `${filePath} — ${translateExportWarning(result.warnings[0])}`,
+          warning: translateExportWarning(result.warnings[0]),
         });
       } else {
-        toast.success(i18n.t('editor:export.docxExported'), {
+        showExportSuccessToast(i18n.t('editor:export.docxExported'), savedPath, {
           id: 'export-docx',
-          description: filePath,
         });
       }
     } catch (err: unknown) {
