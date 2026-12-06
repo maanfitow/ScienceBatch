@@ -228,6 +228,7 @@
       "downloading": "Downloading Pandoc…",
       "verifying": "Verifying SHA-256 checksum…",
       "extracting": "Extracting Pandoc binary…",
+      "ready": "Pandoc is ready",
       "finished": "Pandoc installed"
     },
     "recheckPath": "Re-check PATH",

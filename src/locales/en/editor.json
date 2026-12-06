@@ -312,7 +312,8 @@
     "docxFilterName": "Word Document",
     "exportingDocx": "Exporting document to Word (.docx)...",
     "docxExported": "Word document exported successfully",
-    "docxExportedWithWarnings": "Word document exported with warnings"
+    "docxExportedWithWarnings": "Word document exported with warnings",
+    "docxLatexMacroFallbackWarning": "Retried with LaTeX macro expansion disabled because custom preamble/package definitions could not be parsed by Pandoc."
   },
   "resources": {
     "untitledWorkspace": "Untitled workspace",

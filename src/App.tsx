@@ -25,7 +25,7 @@ import { useWorkspaceAutomation } from './hooks/useWorkspaceAutomation';
 import { useTheme } from './themes/ThemeContext';
 import { useSettings } from './settings/SettingsContext';
 import { matchesKeymapEvent, toHotkeySpec } from './settings/keymaps';
-import { ViewMode } from './types';
+import { ViewMode, type CompileResponse } from './types';
 import {
   DEFAULT_UI_ZOOM_PERCENT,
   UI_ZOOM_STEP,
@@ -1045,19 +1045,24 @@ export const App: React.FC = () => {
         return null;
       }
       const jobId = `docx-ref-${globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(16).slice(2)}`}`;
-      const result = await compilerRef.current.compileWorkspace({
-        jobId,
-        engine: snapshot.engine,
-        projectRoot: snapshot.projectRoot,
-        mainFile: snapshot.mainFile,
-        overlays: snapshot.overlays,
-        allowedRoots: snapshot.allowedRoots,
-        workspaceIdentity: snapshot.workspaceIdentity,
-        templateAssets: snapshot.templateAssets,
-        timeoutSeconds: 120,
-      }, () => isWorkspaceSnapshotCurrent(snapshot.fingerprint));
-      if (result?.success && result.pdfBytes.length > 0) {
-        return new Uint8Array(result.pdfBytes);
+      const response = await invoke<CompileResponse>('compile_workspace_snapshot', {
+        request: {
+          jobId,
+          engine: snapshot.engine,
+          projectRoot: snapshot.projectRoot,
+          mainFile: snapshot.mainFile,
+          overlays: snapshot.overlays,
+          allowedRoots: snapshot.allowedRoots,
+          workspaceIdentity: snapshot.workspaceIdentity,
+          templateAssets: snapshot.templateAssets,
+          timeoutSeconds: 120,
+        },
+      });
+      if (!isWorkspaceSnapshotCurrent(snapshot.fingerprint)) {
+        return null;
+      }
+      if (response?.success && response.pdf_bytes?.length > 0) {
+        return new Uint8Array(response.pdf_bytes);
       }
       return null;
     };

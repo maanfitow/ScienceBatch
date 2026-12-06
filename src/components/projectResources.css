@@ -836,14 +836,22 @@
   background: var(--btn-stop-hover, var(--btn-stop-bg));
 }
 
-.project-resources-dialog button:disabled {
+.project-resources-dialog button:disabled,
+.project-resources-embedded button:disabled,
+.project-resources-tool-stack button:disabled {
   cursor: not-allowed;
   opacity: 0.5;
 }
 
 .project-resources-dialog button:focus-visible,
 .project-resources-dialog summary:focus-visible,
-.project-resources-dialog input:focus-visible {
+.project-resources-dialog input:focus-visible,
+.project-resources-embedded button:focus-visible,
+.project-resources-embedded summary:focus-visible,
+.project-resources-embedded input:focus-visible,
+.project-resources-tool-stack button:focus-visible,
+.project-resources-tool-stack summary:focus-visible,
+.project-resources-tool-stack input:focus-visible {
   outline: 2px solid var(--border-focus);
   outline-offset: 2px;
 }
@@ -854,7 +862,9 @@
   }
 }
 
-.project-resources-dialog .spin {
+.project-resources-dialog .spin,
+.project-resources-embedded .spin,
+.project-resources-tool-stack .spin {
   animation: project-resources-spin 1s linear infinite;
 }
 

@@ -452,7 +452,7 @@ where
     F: FnMut(PandocInstallProgress),
 {
     let asset = pinned_release_asset().ok_or_else(|| {
-        "export.pandoc_platform_unsupported: Managed Pandoc installation is not available for this platform.".to_string()
+        "export.pandoc_unsupported_platform: Managed Pandoc installation is not available for this platform.".to_string()
     })?;
     let spec = PandocInstallSpec::from(asset);
     install_managed_pandoc_from_asset(app_local_data_dir, &spec, job_id, cancellation, on_progress)
@@ -1687,7 +1687,7 @@ fn write_file_atomically(source_file: &Path, dest_path: &Path) -> Result<(), Str
             temp_dest.display()
         )
     })?;
-    if let Ok(file) = std::fs::OpenOptions::new().read(true).open(&temp_dest) {
+    if let Ok(file) = std::fs::OpenOptions::new().read(true).write(true).open(&temp_dest) {
         let _ = file.sync_all();
     }
 
@@ -1711,7 +1711,9 @@ fn write_file_atomically(source_file: &Path, dest_path: &Path) -> Result<(), Str
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use flate2::write::GzEncoder;
+    #[cfg(unix)]
     use flate2::Compression;
     use tempfile::TempDir;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -1986,6 +1988,51 @@ mod tests {
         assert!(!managed_dir.exists());
         assert!(!after_remove.managed_installed);
         assert_eq!(after_remove.managed_size_bytes, None);
+    }
+
+    #[tokio::test]
+    async fn managed_install_verifies_http_download_and_rejects_checksum_mismatch() {
+        use std::io::Cursor;
+        use zip::write::SimpleFileOptions;
+
+        let app_data = TempDir::new().unwrap();
+        let mut zip_bytes = Vec::new();
+        {
+            let mut zw = zip::ZipWriter::new(Cursor::new(&mut zip_bytes));
+            zw.start_file("pandoc-3.14/pandoc.exe", SimpleFileOptions::default())
+                .unwrap();
+            zw.write_all(b"MZ-fake-pandoc").unwrap();
+            zw.finish().unwrap();
+        }
+
+        let (bad_url, bad_srv) = spawn_one_shot_http_server(zip_bytes.clone()).await;
+        let bad_spec = PandocInstallSpec {
+            version: "3.14".to_string(),
+            url: bad_url,
+            sha256: "0".repeat(64),
+            size_bytes: Some(zip_bytes.len() as u64),
+            archive_kind: PandocArchiveKind::Zip,
+        };
+        let cancel = AtomicBool::new(false);
+        let mut events = Vec::new();
+        let err = install_managed_pandoc_from_asset(
+            app_data.path(),
+            &bad_spec,
+            "job-zip-bad",
+            &cancel,
+            |ev| events.push(ev),
+        )
+        .await
+        .unwrap_err();
+        let _ = bad_srv.await;
+
+        assert!(
+            err.starts_with("export.pandoc_checksum_mismatch:"),
+            "err={err}"
+        );
+        assert!(events.iter().any(|e| e.phase == "downloading"));
+        assert!(events.iter().any(|e| e.phase == "verifying"));
+        assert!(!managed_pandoc_dir(app_data.path()).exists());
     }
 
     #[cfg(unix)]

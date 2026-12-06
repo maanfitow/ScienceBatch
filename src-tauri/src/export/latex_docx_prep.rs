@@ -2696,7 +2696,8 @@ pub fn prepare_staged_latex_project(
     let swish_hex = docx_assets::normalize_hex_color(swish_color.as_deref(), "0A66C2");
     let marker_hex = docx_assets::normalize_hex_color(marker_color.as_deref(), "0A66C2");
 
-    let swish_png = docx_assets::render_swish_gradient_png(&swish_hex, 1200, 12)?;
+    let swish_png = docx_assets::render_swish_gradient_png(&swish_hex, 1200, 12)
+        .map_err(|e| format!("export.asset_failed: {e}"))?;
     let swish_path = staging_dir.join("__sb_swish_bar.png");
     std::fs::write(&swish_path, swish_png).map_err(|e| {
         format!(

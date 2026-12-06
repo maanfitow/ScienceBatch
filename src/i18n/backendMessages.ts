@@ -288,7 +288,7 @@ function translateByNamespacedCode(code: string, englishBody: string): string | 
   }
 
   if (code === 'export.pandoc_unsupported_version') {
-    const match = /(\d+\.\d+(?:\.\d+)?).*?(?:minimum|required|>=)\s*(\d+\.\d+(?:\.\d+)?)/i.exec(englishBody);
+    const match = /(\d+\.\d+(?:\.\d+)?).*?(?:minimum|requires?(?:\s+pandoc)?|required|>=)\s*(\d+\.\d+(?:\.\d+)?)/i.exec(englishBody);
     if (match) {
       return i18n.t('errors:backend.codes.export.pandoc_unsupported_version_detailed', {
         found: match[1],
@@ -351,6 +351,17 @@ export function translateBackendError(reason: unknown, explicitCode?: string | n
   }
 
   return redactSensitiveUrls(englishBody || fallback);
+}
+
+const DOCX_LATEX_MACRO_FALLBACK_WARNING =
+  'Retried with LaTeX macro expansion disabled (-f latex-latex_macros) because custom preamble/package definitions could not be parsed by Pandoc.';
+
+/** Translates known export warnings and redacts sensitive URLs from passthrough warnings. */
+export function translateExportWarning(warning: string): string {
+  if (warning.trim() === DOCX_LATEX_MACRO_FALLBACK_WARNING) {
+    return i18n.t('editor:export.docxLatexMacroFallbackWarning');
+  }
+  return redactSensitiveUrls(warning);
 }
 
 const GIT_RECOVERY_KEYS: Record<string, string> = {

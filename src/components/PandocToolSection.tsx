@@ -21,7 +21,11 @@ export interface PandocToolSectionProps {
   pandoc: PandocModel;
 }
 
-const KNOWN_INSTALL_PHASES = new Set(['starting', 'downloading', 'verifying', 'extracting', 'finished']);
+type KnownInstallPhase = 'starting' | 'downloading' | 'verifying' | 'extracting' | 'ready' | 'finished';
+const KNOWN_INSTALL_PHASES = new Set<KnownInstallPhase>(['starting', 'downloading', 'verifying', 'extracting', 'ready', 'finished']);
+function isKnownInstallPhase(phase: string): phase is KnownInstallPhase {
+  return KNOWN_INSTALL_PHASES.has(phase as KnownInstallPhase);
+}
 
 export const PandocToolSection: React.FC<PandocToolSectionProps> = ({ pandoc }) => {
   const { t } = useTranslation(['resources', 'common']);
@@ -29,6 +33,7 @@ export const PandocToolSection: React.FC<PandocToolSectionProps> = ({ pandoc }) 
     status,
     isChecking,
     isInstalling,
+    isRemoving,
     installProgress,
     installError,
     referenceDocPath,
@@ -82,8 +87,8 @@ export const PandocToolSection: React.FC<PandocToolSectionProps> = ({ pandoc }) 
 
   const installPhaseLabel = (() => {
     const rawPhase = installProgress?.phase?.trim().toLowerCase() ?? '';
-    if (KNOWN_INSTALL_PHASES.has(rawPhase)) {
-      return t(`resources:pandoc.phases.${rawPhase}` as never) as unknown as string;
+    if (isKnownInstallPhase(rawPhase)) {
+      return t(`resources:pandoc.phases.${rawPhase}`);
     }
     return installProgress?.message || t('resources:pandoc.phases.starting');
   })();
@@ -99,7 +104,7 @@ export const PandocToolSection: React.FC<PandocToolSectionProps> = ({ pandoc }) 
       >
         <div className="project-resources-tool-head">
           <div className="project-resources-main-status" role="status" aria-live="polite">
-            {isChecking || isInstalling ? (
+            {isChecking || isInstalling || isRemoving ? (
               <Loader2 className="spin" size={18} aria-hidden="true" />
             ) : installError ? (
               <AlertCircle size={18} aria-hidden="true" />
@@ -212,7 +217,7 @@ export const PandocToolSection: React.FC<PandocToolSectionProps> = ({ pandoc }) 
             <button
               type="button"
               className="project-resources-primary"
-              disabled={isChecking}
+              disabled={isChecking || isRemoving}
               onClick={() => void install()}
             >
               <Download size={14} aria-hidden="true" />
@@ -234,7 +239,7 @@ export const PandocToolSection: React.FC<PandocToolSectionProps> = ({ pandoc }) 
           <button
             type="button"
             className="project-resources-secondary"
-            disabled={isChecking || isInstalling}
+            disabled={isChecking || isInstalling || isRemoving}
             onClick={() => void recheck()}
           >
             <RefreshCw size={14} className={isChecking ? 'spin' : undefined} aria-hidden="true" />
@@ -245,10 +250,14 @@ export const PandocToolSection: React.FC<PandocToolSectionProps> = ({ pandoc }) 
             <button
               type="button"
               className="project-resources-cancel"
-              disabled={isChecking}
+              disabled={isChecking || isRemoving}
               onClick={() => void removeManaged()}
             >
-              <Trash2 size={14} aria-hidden="true" />
+              {isRemoving ? (
+                <Loader2 size={14} className="spin" aria-hidden="true" />
+              ) : (
+                <Trash2 size={14} aria-hidden="true" />
+              )}
               <span>{t('resources:pandoc.removeManaged')}</span>
             </button>
           )}

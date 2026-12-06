@@ -312,7 +312,8 @@
     "docxFilterName": "Documento de Word",
     "exportingDocx": "Exportando documento a Word (.docx)...",
     "docxExported": "Documento de Word exportado correctamente",
-    "docxExportedWithWarnings": "Documento de Word exportado con advertencias"
+    "docxExportedWithWarnings": "Documento de Word exportado con advertencias",
+    "docxLatexMacroFallbackWarning": "Se reintentó con la expansión de macros LaTeX desactivada porque Pandoc no pudo analizar definiciones personalizadas del preámbulo o paquetes."
   },
   "resources": {
     "untitledWorkspace": "Espacio de trabajo sin título",

@@ -5,7 +5,7 @@ import { join, documentDir } from '@tauri-apps/api/path';
 import { toast } from 'sonner';
 import { EngineType } from '../types';
 import i18n from '../i18n';
-import { translateBackendError } from '../i18n/backendMessages';
+import { translateBackendError, translateExportWarning } from '../i18n/backendMessages';
 import { extractPdfVisualProfile } from '../components/pdfVisualProfile';
 
 interface DocxExportResult {
@@ -176,7 +176,7 @@ export function useExport() {
       if (result?.warnings && result.warnings.length > 0) {
         toast.success(i18n.t('editor:export.docxExportedWithWarnings'), {
           id: 'export-docx',
-          description: `${filePath} — ${result.warnings[0]}`,
+          description: `${filePath} — ${translateExportWarning(result.warnings[0])}`,
         });
       } else {
         toast.success(i18n.t('editor:export.docxExported'), {

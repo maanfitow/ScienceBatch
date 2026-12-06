@@ -63,6 +63,7 @@ export function usePandoc() {
   const [status, setStatus] = useState<PandocStatus | null>(null);
   const [isChecking, setIsChecking] = useState(false);
   const [isInstalling, setIsInstalling] = useState(false);
+  const [isRemoving, setIsRemoving] = useState(false);
   const [installProgress, setInstallProgress] = useState<PandocInstallProgress | null>(null);
   const [installError, setInstallError] = useState<string | null>(null);
   const [referenceDocPath, setReferenceDocPath] = useState<string | null>(readStoredReferenceDoc);
@@ -172,11 +173,9 @@ export function usePandoc() {
       }
       return null;
     } finally {
-      if (localUnlisten) {
+      if (localUnlisten && unlistenRef.current === localUnlisten) {
         localUnlisten();
-        if (unlistenRef.current === localUnlisten) {
-          unlistenRef.current = null;
-        }
+        unlistenRef.current = null;
       }
       if (cancelRequestedRef.current === jobId) {
         cancelRequestedRef.current = null;
@@ -195,9 +194,15 @@ export function usePandoc() {
     if (!jobId) return false;
     cancelRequestedRef.current = jobId;
     try {
-      await invoke('cancel_pandoc_install', { jobId });
-      return true;
+      const cancelled = await invoke<boolean>('cancel_pandoc_install', { jobId });
+      if (!cancelled && cancelRequestedRef.current === jobId) {
+        cancelRequestedRef.current = null;
+      }
+      return cancelled;
     } catch {
+      if (cancelRequestedRef.current === jobId) {
+        cancelRequestedRef.current = null;
+      }
       return false;
     }
   }, []);
@@ -206,6 +211,7 @@ export function usePandoc() {
     if (installingRef.current || removingRef.current) return null;
     removingRef.current = true;
     if (mountedRef.current) {
+      setIsRemoving(true);
       setInstallError(null);
     }
 
@@ -223,6 +229,9 @@ export function usePandoc() {
       return null;
     } finally {
       removingRef.current = false;
+      if (mountedRef.current) {
+        setIsRemoving(false);
+      }
     }
   }, []);
 
@@ -258,6 +267,7 @@ export function usePandoc() {
     status,
     isChecking,
     isInstalling,
+    isRemoving,
     installProgress,
     installError,
     referenceDocPath,
