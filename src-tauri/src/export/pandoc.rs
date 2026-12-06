@@ -100,6 +100,8 @@ pub struct DocxExportRequest {
     pub reference_doc: Option<String>,
     #[serde(default)]
     pub visual_profile: Option<PdfVisualProfile>,
+    #[serde(default)]
+    pub template_assets: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1174,6 +1176,97 @@ fn push_unique_bib(
     }
 }
 
+fn any_staged_tex_file_matches_cite(staging_dir: &Path, cite_re: &Regex) -> bool {
+    const MAX_FILES: usize = 128;
+    const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;
+    let mut stack = vec![staging_dir.to_path_buf()];
+    let mut scanned = 0usize;
+
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            if name.to_string_lossy().starts_with('.') {
+                continue;
+            }
+            let Ok(ft) = entry.file_type() else {
+                continue;
+            };
+            let path = entry.path();
+            if ft.is_dir() {
+                stack.push(path);
+            } else if ft.is_file()
+                && path
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .is_some_and(|e| e.eq_ignore_ascii_case("tex"))
+            {
+                if scanned >= MAX_FILES {
+                    return false;
+                }
+                scanned += 1;
+                if let Ok(meta) = entry.metadata() {
+                    if meta.len() > MAX_FILE_BYTES {
+                        continue;
+                    }
+                }
+                if let Ok(raw) = std::fs::read_to_string(&path) {
+                    let stripped = strip_latex_comments(&raw);
+                    if cite_re.is_match(&stripped) {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    false
+}
+
+fn typst_contains_cite_key(stripped: &str, key: &str) -> bool {
+    if key.is_empty() {
+        return false;
+    }
+    let needle = format!("@{key}");
+    let mut cursor = 0usize;
+    while let Some(rel_idx) = stripped[cursor..].find(&needle) {
+        let match_start = cursor + rel_idx;
+        let after_idx = match_start + needle.len();
+        let prev_ok = stripped[..match_start]
+            .chars()
+            .next_back()
+            .map_or(true, |c| !(c.is_ascii_alphanumeric() || c == '_'));
+        let next_ok = match stripped[after_idx..].chars().next() {
+            None => true,
+            Some(c) if c.is_ascii_alphanumeric() || c == '_' => false,
+            Some(c @ (':' | '-')) => !stripped[after_idx + c.len_utf8()..]
+                .chars()
+                .next()
+                .is_some_and(|after_sep| after_sep.is_ascii_alphanumeric() || after_sep == '_'),
+            Some(_) => true,
+        };
+        if prev_ok && next_ok {
+            return true;
+        }
+        cursor = match_start + 1;
+    }
+    false
+}
+
+fn localized_references_title(lang: &str) -> &'static str {
+    let lower = lang.trim().to_ascii_lowercase();
+    let primary = lower.split(['-', '_']).next().unwrap_or("");
+    match primary {
+        "es" => "Referencias",
+        "fr" => "Références",
+        "de" => "Literatur",
+        "pt" => "Referências",
+        "it" => "Riferimenti",
+        _ => "References",
+    }
+}
+
 fn detect_bibliography_and_csl(
     engine: &str,
     staging_dir: &Path,
@@ -1187,6 +1280,7 @@ fn detect_bibliography_and_csl(
     static TYPST_BIB_ARRAY_RE: OnceLock<Regex> = OnceLock::new();
     static TYPST_QUOTED_RE: OnceLock<Regex> = OnceLock::new();
     static TYPST_CSL_RE: OnceLock<Regex> = OnceLock::new();
+    static BIB_ENTRY_KEY_RE: OnceLock<Regex> = OnceLock::new();
 
     let main_rel_parent = main_rel_path.parent().unwrap_or_else(|| Path::new(""));
     let mut bibliographies = Vec::new();
@@ -1201,8 +1295,10 @@ fn detect_bibliography_and_csl(
             Regex::new(r"\\addbibresource(?:\[[^\]]*\])?\s*\{([^}]+)\}").expect("valid regex")
         });
         let cite_re = LATEX_CITE_RE.get_or_init(|| {
-            Regex::new(r"\\(?:cite|parencite|textcite|autocite)(?:\s|\*|\{|\[)")
-                .expect("valid regex")
+            Regex::new(
+                r"\\(?:cite|citep|citet|citealt|citealp|citeauthor|citeyear|parencite|textcite|autocite|nocite)(?:\s|\*|\{|\[)",
+            )
+            .expect("valid regex")
         });
 
         for cap in bib_re.captures_iter(&stripped) {
@@ -1242,9 +1338,15 @@ fn detect_bibliography_and_csl(
             }
         }
 
-        if bibliographies.is_empty() && cite_re.is_match(&stripped) {
-            for root_bib in collect_root_files_with_extension(staging_dir, "bib") {
-                push_unique_bib(&mut bibliographies, &mut seen_bibs, root_bib);
+        if bibliographies.is_empty() {
+            let root_bibs = collect_root_files_with_extension(staging_dir, "bib");
+            if !root_bibs.is_empty()
+                && (cite_re.is_match(&stripped)
+                    || any_staged_tex_file_matches_cite(staging_dir, cite_re))
+            {
+                for root_bib in root_bibs {
+                    push_unique_bib(&mut bibliographies, &mut seen_bibs, root_bib);
+                }
             }
         }
     } else if engine == "typst" {
@@ -1283,6 +1385,33 @@ fn detect_bibliography_and_csl(
                 break;
             }
         }
+
+        if bibliographies.is_empty() {
+            let root_bibs = collect_root_files_with_extension(staging_dir, "bib");
+            if !root_bibs.is_empty() {
+                let bib_key_re = BIB_ENTRY_KEY_RE.get_or_init(|| {
+                    Regex::new(r"@(\w+)\s*\{\s*([^,\s]+)").expect("valid regex")
+                });
+                for root_bib in root_bibs {
+                    let bib_path = staging_dir.join(&root_bib);
+                    let Ok(bib_content) = std::fs::read_to_string(&bib_path) else {
+                        continue;
+                    };
+                    let matched = bib_key_re.captures_iter(&bib_content).any(|cap| {
+                        if matches!(
+                            cap[1].to_ascii_lowercase().as_str(),
+                            "comment" | "preamble" | "string"
+                        ) {
+                            return false;
+                        }
+                        typst_contains_cite_key(&stripped, &cap[2])
+                    });
+                    if matched {
+                        push_unique_bib(&mut bibliographies, &mut seen_bibs, root_bib);
+                    }
+                }
+            }
+        }
     }
 
     let csl = explicit_csl.or_else(|| {
@@ -1298,6 +1427,49 @@ fn detect_bibliography_and_csl(
         bibliographies,
         csl,
     }
+}
+
+fn stage_template_assets(
+    staging_dir: &Path,
+    engine: &str,
+    template_assets: Option<&str>,
+) -> Result<(), String> {
+    let allowed = matches!(
+        (engine, template_assets.map(str::trim)),
+        ("latex", Some("starter-latex")) | ("typst", Some("starter-typst"))
+    );
+    if !allowed {
+        return Ok(());
+    }
+
+    let starter_files: [(&str, &[u8]); 3] = [
+        ("references.bib", crate::compiler::embedded::SAMPLE_BIB),
+        ("assets/sample.png", crate::compiler::embedded::SAMPLE_PNG),
+        ("assets/sample.gif", crate::compiler::embedded::SAMPLE_GIF),
+    ];
+
+    for (rel_path, bytes) in starter_files {
+        let dest = staging_dir.join(rel_path);
+        if dest.exists() {
+            continue;
+        }
+        if let Some(parent) = dest.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| {
+                format!(
+                    "export.io_failed: Failed creating starter asset parent directory {}: {e}",
+                    parent.display()
+                )
+            })?;
+        }
+        std::fs::write(&dest, bytes).map_err(|e| {
+            format!(
+                "export.io_failed: Failed staging starter asset {}: {e}",
+                dest.display()
+            )
+        })?;
+    }
+
+    Ok(())
 }
 
 pub async fn export_to_docx(
@@ -1416,6 +1588,7 @@ pub(crate) async fn export_to_docx_with_paths(
     let source_content = request.source_content.clone();
     let main_rel_for_stage = main_rel_path.clone();
     let engine_for_detect = request.engine.clone();
+    let template_assets = request.template_assets.clone();
 
     let (detected, latex_prep) = tokio::task::spawn_blocking(
         move || -> Result<(DetectedResources, StagedLatexPrepInfo), String> {
@@ -1463,6 +1636,8 @@ pub(crate) async fn export_to_docx_with_paths(
                 }
             }
 
+            stage_template_assets(&staging_dir, &engine_for_detect, template_assets.as_deref())?;
+
             let staged_main = staging_dir.join(&main_rel_for_stage);
             if !staged_main.is_file() {
                 return Err(format!(
@@ -1497,6 +1672,7 @@ pub(crate) async fn export_to_docx_with_paths(
     .map_err(|e| format!("export.task_failed: Staging task failed: {e}"))??;
 
     let staging_dir = staging_guard.path();
+    let has_custom_ref_doc = validated_ref_doc.is_some();
     let effective_ref_doc = match validated_ref_doc {
         Some(path) => Some(path),
         None => {
@@ -1509,20 +1685,46 @@ pub(crate) async fn export_to_docx_with_paths(
                 source_heading_font: latex_prep.source_heading_font.as_deref(),
                 source_heading_is_sans: latex_prep.source_heading_is_sans,
                 header_contact_line_count: latex_prep.header_contact_line_count,
+                source_justify: latex_prep.source_justify,
+                source_line_spacing_multiple: latex_prep.source_line_spacing_multiple,
+                source_first_line_indent_pt: latex_prep.source_first_line_indent_pt,
+                source_paragraph_spacing_pt: latex_prep.source_paragraph_spacing_pt,
             };
             generate_default_reference_docx(&pandoc_exe, staging_dir, &style_config).await
         }
     };
 
-    let resource_path = match project_dir_opt {
-        Some(ref proj_dir) => format!(
-            "{}{}{}",
-            staging_dir.display(),
-            RESOURCE_PATH_SEP,
-            proj_dir.display()
-        ),
-        None => staging_dir.display().to_string(),
+    let mut resource_paths: Vec<PathBuf> = Vec::new();
+    let mut push_resource_path = |path: PathBuf| {
+        if !resource_paths.contains(&path) {
+            resource_paths.push(path);
+        }
     };
+    let main_parent_non_empty = main_rel_path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty());
+
+    push_resource_path(staging_dir.to_path_buf());
+    if let Some(main_parent) = main_parent_non_empty {
+        let staged_main_dir = staging_dir.join(main_parent);
+        if staged_main_dir.is_dir() {
+            push_resource_path(staged_main_dir);
+        }
+    }
+    if let Some(ref proj_dir) = project_dir_opt {
+        push_resource_path(proj_dir.to_path_buf());
+        if let Some(main_parent) = main_parent_non_empty {
+            let proj_main_dir = proj_dir.join(main_parent);
+            if proj_main_dir.is_dir() {
+                push_resource_path(proj_main_dir);
+            }
+        }
+    }
+    let resource_path = resource_paths
+        .into_iter()
+        .map(|p| p.display().to_string())
+        .collect::<Vec<_>>()
+        .join(RESOURCE_PATH_SEP);
 
     let mut args = vec![
         "-f".to_string(),
@@ -1534,6 +1736,9 @@ pub(crate) async fn export_to_docx_with_paths(
     if latex_prep.use_numbered_sections {
         args.push("--number-sections".to_string());
     }
+    if !latex_prep.detected_language.is_empty() {
+        args.push(format!("--metadata=lang:{}", latex_prep.detected_language));
+    }
     if let Some(ref filter_path) = latex_prep.lua_filter_path {
         args.push(format!("--lua-filter={}", filter_path.display()));
     }
@@ -1541,6 +1746,12 @@ pub(crate) async fn export_to_docx_with_paths(
         args.push("--citeproc".to_string());
         for bib in &detected.bibliographies {
             args.push(format!("--bibliography={bib}"));
+        }
+        if !latex_prep.is_curve && !latex_prep.has_explicit_references_heading {
+            args.push(format!(
+                "--metadata=reference-section-title:{}",
+                localized_references_title(&latex_prep.detected_language)
+            ));
         }
     }
     if let Some(ref csl) = detected.csl {
@@ -1592,16 +1803,24 @@ pub(crate) async fn export_to_docx_with_paths(
         return Err("export.pandoc_empty_output: Pandoc produced an empty .docx file.".to_string());
     }
 
-    if latex_prep.is_curve || latex_prep.has_inline_icons {
+    let should_post_process =
+        latex_prep.is_curve || latex_prep.has_inline_icons || is_valid_docx_archive(&staged_output);
+    if should_post_process {
         let header_rect = request
             .visual_profile
             .as_ref()
             .and_then(|vp| vp.header_image_rect_pt.as_ref());
+        let content_width_twips =
+            super::docx_style::compute_content_width_twips(request.visual_profile.as_ref());
         let post_options = DocxPostProcessOptions {
             is_curve: latex_prep.is_curve,
             has_header_photo: latex_prep.photo_rel_path.is_some(),
             header_photo_width_pt: header_rect.map(|r| r.width_pt),
             header_photo_height_pt: header_rect.map(|r| r.height_pt),
+            center_figures: !latex_prep.is_curve,
+            polish_academic_tables: !latex_prep.is_curve,
+            apply_booktabs_borders: !latex_prep.is_curve && !has_custom_ref_doc,
+            content_width_twips: Some(content_width_twips),
         };
         post_process_docx(&staged_output, &post_options)?;
     }
@@ -1628,6 +1847,17 @@ pub(crate) async fn export_to_docx_with_paths(
         pandoc_source,
         warnings,
     })
+}
+
+fn is_valid_docx_archive(path: &Path) -> bool {
+    let Ok(file) = std::fs::File::open(path) else {
+        return false;
+    };
+    let Ok(mut archive) = ZipArchive::new(std::io::BufReader::new(file)) else {
+        return false;
+    };
+    let has_document_xml = archive.by_name("word/document.xml").is_ok();
+    has_document_xml
 }
 
 async fn run_pandoc_export_command(
@@ -1759,19 +1989,71 @@ mod tests {
         assert_eq!(detected_latex.csl.as_deref(), Some("custom.csl"));
 
         // Fallback root .bib detection when \cite* is present without explicit \bibliography
-        let fallback_src = r"\section{Intro} See \parencite{a}.";
-        let detected_fallback =
-            detect_bibliography_and_csl("latex", dir.path(), Path::new("main.tex"), fallback_src);
+        for cite_cmd in [
+            r"\parencite{a}",
+            r"\citep{a}",
+            r"\citet[p. 2]{a}",
+            r"\citealt*{a}",
+            r"\citealp{a}",
+            r"\citeauthor{a}",
+            r"\citeyear{a}",
+            r"\nocite{*}",
+        ] {
+            let fallback_src = format!(r"\section{{Intro}} See {cite_cmd}.");
+            let detected_fallback =
+                detect_bibliography_and_csl("latex", dir.path(), Path::new("main.tex"), &fallback_src);
+            assert_eq!(
+                detected_fallback.bibliographies,
+                vec!["extra.bib".to_string(), "refs.bib".to_string()],
+                "failed for {cite_cmd}"
+            );
+        }
+
+        // Staged .tex include fallback when main_source has no cite command
+        std::fs::create_dir_all(dir.path().join("sections")).unwrap();
+        std::fs::write(
+            dir.path().join("sections/ch1.tex"),
+            r"\section{Ch1} Prior work~\citep{a}.",
+        )
+        .unwrap();
+        std::fs::create_dir_all(dir.path().join(".hidden")).unwrap();
+        std::fs::write(dir.path().join(".hidden/skip.tex"), r"\cite{a}").unwrap();
+        let detected_staged_fallback = detect_bibliography_and_csl(
+            "latex",
+            dir.path(),
+            Path::new("main.tex"),
+            r"\section{Intro}\input{sections/ch1}",
+        );
         assert_eq!(
-            detected_fallback.bibliographies,
+            detected_staged_fallback.bibliographies,
             vec!["extra.bib".to_string(), "refs.bib".to_string()]
         );
+        std::fs::remove_dir_all(dir.path().join("sections")).unwrap();
 
         // No fallback when neither explicit directive nor citation command is present
         let no_cite_src = r"\section{Intro} Plain text.";
         let detected_none =
             detect_bibliography_and_csl("latex", dir.path(), Path::new("main.tex"), no_cite_src);
         assert!(detected_none.bibliographies.is_empty());
+
+        // Typst fallback matches actual BibTeX keys and ignores @sec:intro / @fig:1
+        let typst_no_bib_cite = "= Intro\nSee @sec:intro and @fig:1.";
+        let detected_typst_no_match = detect_bibliography_and_csl(
+            "typst",
+            dir.path(),
+            Path::new("main.typ"),
+            typst_no_bib_cite,
+        );
+        assert!(detected_typst_no_match.bibliographies.is_empty());
+
+        let typst_with_key = "= Intro\nSee @sec:intro and @a.";
+        let detected_typst_key = detect_bibliography_and_csl(
+            "typst",
+            dir.path(),
+            Path::new("main.typ"),
+            typst_with_key,
+        );
+        assert_eq!(detected_typst_key.bibliographies, vec!["refs.bib".to_string()]);
 
         // Multiple root CSL files should not be auto-selected unless explicitly referenced
         std::fs::write(dir.path().join("apa.csl"), "<style/>").unwrap();
@@ -2102,6 +2384,7 @@ exit 0
                 overlays: Some(overlays),
                 reference_doc: Some(ref_doc.to_string_lossy().to_string()),
                 visual_profile: None,
+                template_assets: None,
             },
         )
         .await
@@ -2154,6 +2437,7 @@ exit 0
                 overlays: None,
                 reference_doc: None,
                 visual_profile: None,
+                template_assets: None,
             },
         )
         .await
@@ -2240,6 +2524,7 @@ exit 0
                 overlays: None,
                 reference_doc: None,
                 visual_profile: None,
+                template_assets: None,
             },
         )
         .await
@@ -2259,6 +2544,7 @@ exit 0
                 overlays: None,
                 reference_doc: None,
                 visual_profile: None,
+                template_assets: None,
             },
         )
         .await
@@ -2309,6 +2595,7 @@ exit 1
                 overlays: None,
                 reference_doc: None,
                 visual_profile: None,
+                template_assets: None,
             },
         )
         .await
@@ -2342,6 +2629,7 @@ exit 64
                 overlays: None,
                 reference_doc: None,
                 visual_profile: None,
+                template_assets: None,
             },
         )
         .await
@@ -2351,5 +2639,61 @@ exit 64
             "err={err}"
         );
         assert!(!err.contains("exit status:"), "err={err}");
+    }
+
+    #[test]
+    fn stage_template_assets_materializes_missing_starter_files_without_overwriting() {
+        let dir = TempDir::new().unwrap();
+
+        // Ignored when None or mismatched engine grant
+        stage_template_assets(dir.path(), "latex", None).unwrap();
+        stage_template_assets(dir.path(), "latex", Some("starter-typst")).unwrap();
+        stage_template_assets(dir.path(), "typst", Some("starter-latex")).unwrap();
+        stage_template_assets(dir.path(), "latex", Some("unknown")).unwrap();
+        assert!(!dir.path().join("references.bib").exists());
+        assert!(!dir.path().join("assets").exists());
+
+        // Pre-existing user files must never be overwritten
+        let user_bib = b"@article{custom, title={User Bib}}";
+        let user_png = b"USER-PNG-BYTES";
+        std::fs::write(dir.path().join("references.bib"), user_bib).unwrap();
+        std::fs::create_dir_all(dir.path().join("assets")).unwrap();
+        std::fs::write(dir.path().join("assets/sample.png"), user_png).unwrap();
+
+        stage_template_assets(dir.path(), "latex", Some(" starter-latex ")).unwrap();
+        assert_eq!(std::fs::read(dir.path().join("references.bib")).unwrap(), user_bib);
+        assert_eq!(std::fs::read(dir.path().join("assets/sample.png")).unwrap(), user_png);
+        assert_eq!(
+            std::fs::read(dir.path().join("assets/sample.gif")).unwrap(),
+            crate::compiler::embedded::SAMPLE_GIF
+        );
+
+        // Fresh directory for Typst starter grant materializes all 3 starter files
+        let typst_dir = TempDir::new().unwrap();
+        stage_template_assets(typst_dir.path(), "typst", Some("starter-typst")).unwrap();
+        assert_eq!(
+            std::fs::read(typst_dir.path().join("references.bib")).unwrap(),
+            crate::compiler::embedded::SAMPLE_BIB
+        );
+        assert_eq!(
+            std::fs::read(typst_dir.path().join("assets/sample.png")).unwrap(),
+            crate::compiler::embedded::SAMPLE_PNG
+        );
+        assert_eq!(
+            std::fs::read(typst_dir.path().join("assets/sample.gif")).unwrap(),
+            crate::compiler::embedded::SAMPLE_GIF
+        );
+    }
+
+    #[test]
+    fn localized_references_title_maps_supported_languages() {
+        assert_eq!(localized_references_title("es"), "Referencias");
+        assert_eq!(localized_references_title("es-ES"), "Referencias");
+        assert_eq!(localized_references_title("FR-fr"), "Références");
+        assert_eq!(localized_references_title("de-DE"), "Literatur");
+        assert_eq!(localized_references_title("pt_BR"), "Referências");
+        assert_eq!(localized_references_title("it-IT"), "Riferimenti");
+        assert_eq!(localized_references_title("en-US"), "References");
+        assert_eq!(localized_references_title(""), "References");
     }
 }

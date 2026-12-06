@@ -38,6 +38,9 @@ export interface PdfVisualProfile {
   isJustifiedBody: boolean;
   columnCount: number;
   headerImageRectPt: PdfImageRectPt | null;
+  lineSpacingMultiple?: number | null;
+  firstLineIndentPt?: number | null;
+  paragraphSpacingPt?: number | null;
 }
 
 interface SpanMetrics {
@@ -173,6 +176,135 @@ function detectColumnCount(spans: SpanMetrics[], bodySizePt: number, pageWidthPt
   return leftLines >= 6 && rightLines >= 6 && crossingLines <= 3 ? 2 : 1;
 }
 
+function median(values: number[]): number | null {
+  if (values.length === 0) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1
+    ? sorted[mid]
+    : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
+interface ParagraphMetrics {
+  lineSpacingMultiple: number | null;
+  firstLineIndentPt: number | null;
+  paragraphSpacingPt: number | null;
+}
+
+function detectParagraphMetrics(spans: SpanMetrics[], bodySizePt: number): ParagraphMetrics {
+  const bodySpans = spans.filter((s) => Math.abs(s.sizePt - bodySizePt) <= 1.2 && s.width > 8);
+  if (bodySpans.length < 2) {
+    return { lineSpacingMultiple: null, firstLineIndentPt: null, paragraphSpacingPt: null };
+  }
+
+  interface LineMetrics {
+    page: number;
+    y: number;
+    minX: number;
+    maxX: number;
+    chars: number;
+  }
+
+  const lineMap = new Map<string, LineMetrics>();
+  for (const span of bodySpans) {
+    const bucketY = Math.round(span.y / 2) * 2;
+    const key = `${span.page}:${bucketY}`;
+    const right = span.x + span.width;
+    const existing = lineMap.get(key);
+    if (existing) {
+      existing.minX = Math.min(existing.minX, span.x);
+      existing.maxX = Math.max(existing.maxX, right);
+      existing.chars += span.chars;
+    } else {
+      lineMap.set(key, {
+        page: span.page,
+        y: bucketY,
+        minX: span.x,
+        maxX: right,
+        chars: span.chars,
+      });
+    }
+  }
+
+  const lines = Array.from(lineMap.values()).sort((a, b) =>
+    a.page !== b.page ? a.page - b.page : a.y - b.y,
+  );
+  if (lines.length < 2) {
+    return { lineSpacingMultiple: null, firstLineIndentPt: null, paragraphSpacingPt: null };
+  }
+
+  const dys: number[] = [];
+  for (let i = 1; i < lines.length; i++) {
+    const prev = lines[i - 1];
+    const cur = lines[i];
+    if (cur.page === prev.page) {
+      const dy = cur.y - prev.y;
+      if (dy > 0) {
+        dys.push(dy);
+      }
+    }
+  }
+
+  const normalSteps = dys.filter((dy) => dy >= bodySizePt * 0.9 && dy <= bodySizePt * 2.1);
+  const medianStep = median(normalSteps);
+  if (medianStep === null) {
+    return { lineSpacingMultiple: null, firstLineIndentPt: null, paragraphSpacingPt: null };
+  }
+
+  const lineSpacingMultiple = Math.max(
+    1.0,
+    Math.min(2.2, Math.round((medianStep / bodySizePt) * 100) / 100),
+  );
+
+  const extraGaps = dys
+    .filter((dy) => dy >= medianStep * 1.28 && dy <= medianStep * 2.8)
+    .map((dy) => dy - medianStep);
+  const medianGap = extraGaps.length >= 2 ? median(extraGaps) : null;
+  const paragraphSpacingPt =
+    medianGap !== null
+      ? Math.max(0, Math.min(18, Math.round(medianGap * 10) / 10))
+      : null;
+
+  const longLines = lines.filter((l) => l.chars >= 20);
+  let firstLineIndentPt = 0;
+  if (longLines.length > 0) {
+    const sortedLefts = longLines.map((l) => l.minX).sort((a, b) => a - b);
+    const p15Index = Math.min(sortedLefts.length - 1, Math.floor(sortedLefts.length * 0.15));
+    const bodyLeftX = sortedLefts[p15Index];
+    const typicalLineWidth = median(longLines.map((l) => l.maxX - l.minX)) ?? 0;
+
+    const indentStarts: number[] = [];
+    for (let i = 1; i < lines.length; i++) {
+      const prev = lines[i - 1];
+      const cur = lines[i];
+      if (cur.page !== prev.page) continue;
+      const dy = cur.y - prev.y;
+      const prevWidth = prev.maxX - prev.minX;
+      const afterGap = dy >= medianStep * 1.28;
+      const afterShortPrevLine = typicalLineWidth > 0 && prevWidth < typicalLineWidth * 0.85;
+      if (!afterGap && !afterShortPrevLine) continue;
+
+      const indent = cur.minX - bodyLeftX;
+      if (indent >= 8 && indent <= 36) {
+        indentStarts.push(indent);
+      }
+    }
+
+    if (indentStarts.length >= 2) {
+      const medianIndent = median(indentStarts);
+      if (medianIndent !== null) {
+        firstLineIndentPt = Math.round(medianIndent * 2) / 2;
+      }
+    }
+  }
+
+  return {
+    lineSpacingMultiple,
+    firstLineIndentPt,
+    paragraphSpacingPt,
+  };
+}
+
 /**
  * Extracts layout margins, font profiles, alignment, column count, and header photo geometry
  * from an already-compiled in-memory PDF without modifying the document.
@@ -294,6 +426,9 @@ export async function extractPdfVisualProfile(pdfBytes: Uint8Array): Promise<Pdf
       ? detectJustifiedBody(allSpans, bodyFont.sizePt, maxX)
       : false;
     const columnCount = bodyFont ? detectColumnCount(allSpans, bodyFont.sizePt, pageWidthPt) : 1;
+    const paragraphMetrics = bodyFont
+      ? detectParagraphMetrics(allSpans, bodyFont.sizePt)
+      : { lineSpacingMultiple: null, firstLineIndentPt: null, paragraphSpacingPt: null };
 
     return {
       pageWidthPt: Math.round(pageWidthPt * 10) / 10,
@@ -305,6 +440,9 @@ export async function extractPdfVisualProfile(pdfBytes: Uint8Array): Promise<Pdf
       isJustifiedBody,
       columnCount,
       headerImageRectPt,
+      lineSpacingMultiple: paragraphMetrics.lineSpacingMultiple,
+      firstLineIndentPt: paragraphMetrics.firstLineIndentPt,
+      paragraphSpacingPt: paragraphMetrics.paragraphSpacingPt,
     };
   } catch {
     return null;

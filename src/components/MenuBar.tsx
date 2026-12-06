@@ -497,6 +497,36 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                         </div>
                       </button>
 
+                      {pandoc?.status?.available && onExportDocx && (
+                        <div className="export-docx-menu-item-wrap is-menubar">
+                          <div id="menubar-docx-beta-hint" className="export-docx-hint-popover" role="tooltip">
+                            <div className="export-docx-hint-header">
+                              <span className="export-beta-badge">{t('menu:file.exportDocxBadge')}</span>
+                              <strong>{t('menu:file.exportDocxComparisonTitle')}</strong>
+                            </div>
+                            <p className="export-docx-hint-body">{t('menu:file.exportDocxComparisonBody')}</p>
+                            {!resolvedHasPdf && (
+                              <p className="export-docx-hint-req">{t('menu:file.exportDocxTooltipDisabled')}</p>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            className="menu-dropdown-item"
+                            disabled={!resolvedHasPdf}
+                            aria-describedby="menubar-docx-beta-hint"
+                            onClick={() => { if (resolvedHasPdf) { onExportDocx(); closeMenu(); } }}
+                          >
+                            <div className="menu-item-left">
+                              <span className="menu-item-icon" aria-hidden="true">
+                                <FileOutput size={14} className="icon-docx" />
+                              </span>
+                              <span>{t('menu:file.exportDocx')}</span>
+                            </div>
+                            <span className="export-beta-badge">{t('menu:file.exportDocxBadge')}</span>
+                          </button>
+                        </div>
+                      )}
+
                       <button type="button" className="menu-dropdown-item" onClick={() => { onExportZip(); closeMenu(); }}>
                         <div className="menu-item-left">
                           <span className="menu-item-icon" aria-hidden="true">
@@ -506,21 +536,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                         </div>
                       </button>
 
-                      {pandoc?.status?.available && onExportDocx ? (
-                        <button
-                          type="button"
-                          className="menu-dropdown-item"
-                          title={t('menu:file.exportDocxTooltip')}
-                          onClick={() => { onExportDocx(); closeMenu(); }}
-                        >
-                          <div className="menu-item-left">
-                            <span className="menu-item-icon" aria-hidden="true">
-                              <FileOutput size={14} className="icon-docx" />
-                            </span>
-                            <span>{t('menu:file.exportDocx')}</span>
-                          </div>
-                        </button>
-                      ) : pandoc && !pandoc.status?.available ? (
+                      {pandoc && !pandoc.status?.available ? (
                         <>
                           <div className="menu-divider" />
                           <button

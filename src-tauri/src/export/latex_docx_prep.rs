@@ -4,6 +4,7 @@ use std::path::{Component, Path, PathBuf};
 use crate::export::docx_assets;
 
 const LUA_FILTER_FILENAME: &str = "__sciencebatch_curve_filter.lua";
+pub const TYPST_LUA_FILTER_FILENAME: &str = "__sciencebatch_typst_filter.lua";
 const PHOTO_EXTENSIONS: &[&str] = &[".jpg", ".jpeg", ".png", ".webp", ".gif"];
 const ACCENT_COLOR_PRIORITY: &[&str] = &["TitleColour", "SwishLineColour", "MarkerColour"];
 const SWISH_COLOR_PRIORITY: &[&str] = &["SwishLineColour", "TitleColour"];
@@ -128,8 +129,25 @@ function Table(tbl)
         })
       end
     end
-    if tbl.head and tbl.head.rows then
-      tbl.head.rows = {}
+    if tbl.head and tbl.head.rows and #tbl.head.rows > 0 then
+      local has_header_text = false
+      for _, row in ipairs(tbl.head.rows) do
+        local row_txt = ""
+        if row.cells then
+          for _, cell in ipairs(row.cells) do
+            row_txt = row_txt .. pandoc.utils.stringify(cell.contents)
+          end
+        else
+          row_txt = pandoc.utils.stringify(row)
+        end
+        if row_txt:match("%S") then
+          has_header_text = true
+          break
+        end
+      end
+      if not has_header_text then
+        tbl.head.rows = {}
+      end
     end
     if is_header then
       tbl.colspecs = { {pandoc.AlignLeft, 0.75}, {pandoc.AlignRight, 0.25} }
@@ -141,7 +159,216 @@ function Table(tbl)
 end
 "#;
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+const TYPST_LUA_FILTER: &str = r#"local function trim_inlines(inlines, trim_breaks)
+  local out = pandoc.List()
+  for _, inl in ipairs(inlines) do
+    out:insert(inl)
+  end
+  local function is_trimmable(inl)
+    if inl.t == "Space" or inl.t == "SoftBreak" then
+      return true
+    end
+    if trim_breaks and inl.t == "LineBreak" then
+      return true
+    end
+    return false
+  end
+  while #out > 0 and is_trimmable(out[1]) do
+    out:remove(1)
+  end
+  while #out > 0 and is_trimmable(out[#out]) do
+    out:remove(#out)
+  end
+  return out
+end
+
+local function split_lines_on_breaks(inlines)
+  local lines = pandoc.List()
+  local current = pandoc.List()
+  for _, inl in ipairs(inlines) do
+    if inl.t == "LineBreak" or inl.t == "SoftBreak" then
+      local trimmed = trim_inlines(current, false)
+      if #trimmed > 0 then
+        lines:insert(trimmed)
+      end
+      current = pandoc.List()
+    else
+      current:insert(inl)
+    end
+  end
+  local trimmed = trim_inlines(current, false)
+  if #trimmed > 0 then
+    lines:insert(trimmed)
+  end
+  return lines
+end
+
+local function normalize_callout_title(text)
+  local folded = text
+  local utf8_map = {
+    ["Á"] = "a", ["á"] = "a", ["À"] = "a", ["à"] = "a", ["Â"] = "a", ["â"] = "a", ["Ä"] = "a", ["ä"] = "a",
+    ["É"] = "e", ["é"] = "e", ["È"] = "e", ["è"] = "e", ["Ê"] = "e", ["ê"] = "e", ["Ë"] = "e", ["ë"] = "e",
+    ["Í"] = "i", ["í"] = "i", ["Ì"] = "i", ["ì"] = "i", ["Î"] = "i", ["î"] = "i", ["Ï"] = "i", ["ï"] = "i",
+    ["Ó"] = "o", ["ó"] = "o", ["Ò"] = "o", ["ò"] = "o", ["Ô"] = "o", ["ô"] = "o", ["Ö"] = "o", ["ö"] = "o",
+    ["Ú"] = "u", ["ú"] = "u", ["Ù"] = "u", ["ù"] = "u", ["Û"] = "u", ["û"] = "u", ["Ü"] = "u", ["ü"] = "u",
+    ["Ñ"] = "n", ["ñ"] = "n"
+  }
+  for k, v in pairs(utf8_map) do
+    folded = folded:gsub(k, v)
+  end
+  folded = string.lower(folded)
+  folded = folded:gsub("^%s+", ""):gsub("%s+$", "")
+  return folded
+end
+
+local ACCENT_CALLOUT_KEYWORDS = {
+  "theorem", "teorema",
+  "lemma", "lema",
+  "proposition", "proposicion",
+  "corollary", "corolario",
+  "definition", "definicion",
+  "proof", "demostracion",
+  "remark", "observacion",
+  "note", "nota",
+  "warning", "advertencia",
+  "example", "ejemplo",
+  "axiom", "axioma",
+  "claim", "afirmacion",
+}
+
+local function is_accent_callout_title(text)
+  local norm = normalize_callout_title(text)
+  for _, kw in ipairs(ACCENT_CALLOUT_KEYWORDS) do
+    if norm == kw or norm:match("^" .. kw .. "[%s%p%d]") ~= nil then
+      return true
+    end
+  end
+  return false
+end
+
+local function is_empty_block(blk)
+  if blk.t == "Null" then
+    return true
+  end
+  if blk.t == "Para" or blk.t == "Plain" then
+    return #trim_inlines(blk.content, true) == 0
+  end
+  return false
+end
+
+local function transform_aligned_para(el)
+  local trimmed = trim_inlines(el.content, false)
+  if #trimmed == 1 and trimmed[1].t == "Span" then
+    local span = trimmed[1]
+    local align = span.attributes and span.attributes["align"]
+    if align == "center" or align == "right" then
+      local style_name = (align == "center") and "CenteredBlock" or "RightAlignedBlock"
+      local inner = trim_inlines(span.content, false)
+      return pandoc.Div({pandoc.Para(inner)}, pandoc.Attr("", {}, {["custom-style"] = style_name}))
+    end
+  end
+  return nil
+end
+
+local function transform_rect_div(el)
+  if not el.classes or not el.classes:includes("rect") then
+    return nil
+  end
+  local blocks = el.content
+  local style_name = "TypstCallout"
+  if #blocks > 0 and blocks[1].t == "Para" then
+    local inlines = blocks[1].content
+    local k = 1
+    while k <= #inlines and (inlines[k].t == "SoftBreak" or inlines[k].t == "Space") do
+      k = k + 1
+    end
+    if k <= #inlines and inlines[k].t == "Strong" then
+      local next_idx = k + 1
+      while next_idx <= #inlines and inlines[next_idx].t == "Space" do
+        next_idx = next_idx + 1
+      end
+      local has_break = next_idx <= #inlines and (inlines[next_idx].t == "SoftBreak" or inlines[next_idx].t == "LineBreak")
+      local only_strong = next_idx > #inlines and #blocks > 1
+      if has_break or only_strong then
+        local title_inlines = inlines[k].content
+        local title_text = pandoc.utils.stringify(inlines[k])
+        if is_accent_callout_title(title_text) then
+          style_name = "TypstCalloutAccent"
+        end
+        local new_blocks = pandoc.List()
+        new_blocks:insert(pandoc.Para({pandoc.Strong(title_inlines)}))
+        if has_break then
+          local rest = pandoc.List()
+          for j = next_idx + 1, #inlines do
+            rest:insert(inlines[j])
+          end
+          rest = trim_inlines(rest, true)
+          if #rest > 0 then
+            new_blocks:insert(pandoc.Para(rest))
+          end
+        end
+        for j = 2, #blocks do
+          new_blocks:insert(blocks[j])
+        end
+        el.content = new_blocks
+      end
+    end
+  end
+  el.attributes["custom-style"] = style_name
+  return el
+end
+
+function Pandoc(doc)
+  local out_blocks = pandoc.List()
+  local handled_opening = false
+  for _, blk in ipairs(doc.blocks) do
+    if not handled_opening and not is_empty_block(blk) then
+      handled_opening = true
+      local replaced = false
+      if blk.t == "Para" then
+        local trimmed = trim_inlines(blk.content, false)
+        if #trimmed == 1 and trimmed[1].t == "Span" and trimmed[1].attributes and trimmed[1].attributes["align"] == "center" then
+          local lines = split_lines_on_breaks(trimmed[1].content)
+          if #lines >= 2 then
+            local line1 = lines[1]
+            if #line1 == 1 and line1[1].t == "Strong" then
+              line1 = line1[1].content
+            end
+            out_blocks:insert(pandoc.Div({pandoc.Para(line1)}, pandoc.Attr("", {}, {["custom-style"] = "Title"})))
+            out_blocks:insert(pandoc.Div({pandoc.Para(lines[2])}, pandoc.Attr("", {}, {["custom-style"] = "Subtitle"})))
+            if #lines >= 3 then
+              local authors = pandoc.List()
+              for j = 3, #lines do
+                if j > 3 then
+                  authors:insert(pandoc.LineBreak())
+                end
+                for _, inl in ipairs(lines[j]) do
+                  authors:insert(inl)
+                end
+              end
+              out_blocks:insert(pandoc.Div({pandoc.Para(authors)}, pandoc.Attr("", {}, {["custom-style"] = "Author"})))
+            end
+            replaced = true
+          end
+        end
+      end
+      if not replaced then
+        out_blocks:insert(blk)
+      end
+    else
+      out_blocks:insert(blk)
+    end
+  end
+  local walked = pandoc.walk_block(pandoc.Div(out_blocks), {
+    Div = transform_rect_div,
+    Para = transform_aligned_para,
+  })
+  doc.blocks = walked.content
+  return doc
+end
+"#;
+
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct StagedLatexPrepInfo {
     pub is_curve: bool,
     pub accent_color: Option<String>,
@@ -156,6 +383,11 @@ pub struct StagedLatexPrepInfo {
     pub source_heading_font: Option<String>,
     pub source_heading_is_sans: Option<bool>,
     pub header_contact_line_count: usize,
+    pub source_justify: Option<bool>,
+    pub source_line_spacing_multiple: Option<f64>,
+    pub source_first_line_indent_pt: Option<f64>,
+    pub source_paragraph_spacing_pt: Option<f64>,
+    pub has_explicit_references_heading: bool,
 }
 
 /// Strips unescaped `%` comments to the end of each line while preserving `\n` and escaped `\%`.
@@ -256,6 +488,58 @@ fn extract_braced_arg(src: &str, start: usize) -> Option<(String, usize)> {
     None
 }
 
+fn extract_braced_arg_outside_comments(src: &str, start: usize) -> Option<(String, usize)> {
+    if start > src.len() || !src.is_char_boundary(start) {
+        return None;
+    }
+    let open_idx = skip_ascii_whitespace(src, start);
+    if !src.get(open_idx..)?.starts_with('{') {
+        return None;
+    }
+
+    let content_start = open_idx + 1;
+    let mut depth = 1usize;
+    let mut i = content_start;
+
+    while i < src.len() {
+        let rest = &src[i..];
+        if rest.starts_with("\\\\")
+            || rest.starts_with("\\%")
+            || rest.starts_with("\\{")
+            || rest.starts_with("\\}")
+        {
+            i += 2;
+            continue;
+        }
+        if rest.starts_with('%') {
+            i = rest.find('\n').map_or(src.len(), |off| i + off + 1);
+            continue;
+        }
+        let ch = rest.chars().next()?;
+        if ch == '\\' {
+            if let Some(next_ch) = rest[1..].chars().next() {
+                if !next_ch.is_ascii_alphabetic() {
+                    i += 1 + next_ch.len_utf8();
+                    continue;
+                }
+            }
+            i += 1;
+            continue;
+        }
+        if ch == '{' {
+            depth += 1;
+        } else if ch == '}' {
+            depth -= 1;
+            if depth == 0 {
+                return Some((src[content_start..i].to_string(), i + 1));
+            }
+        }
+        i += ch.len_utf8();
+    }
+
+    None
+}
+
 /// Extracts a balanced `[...]` optional argument starting at `start` (skipping leading ASCII whitespace).
 /// Returns `(inner_content, index_after_closing_bracket)`.
 fn extract_optional_bracket_arg(src: &str, start: usize) -> Option<(String, usize)> {
@@ -343,10 +627,11 @@ fn find_tex_command(src: &str, from: usize, cmd: &str) -> Option<usize> {
 
 fn validate_safe_rel_str(raw: &str) -> Option<PathBuf> {
     let trimmed = raw.trim();
-    if trimmed.is_empty() || trimmed.contains('\0') || trimmed.contains('\\') {
+    if trimmed.is_empty() || trimmed.contains('\0') {
         return None;
     }
-    let rel = Path::new(trimmed);
+    let normalized = trimmed.replace('\\', "/");
+    let rel = Path::new(&normalized);
     let mut clean = PathBuf::new();
     for comp in rel.components() {
         match comp {
@@ -706,6 +991,232 @@ fn project_has_unstarred_latex_section(staging_dir: &Path, main_source: &str) ->
     let mut sample = String::new();
     collect_tex_sample_files(&stripped_main, staging_dir, &mut visited, &mut sample);
     has_unstarred_latex_section(&sample)
+}
+
+fn parse_length_to_pt(raw: &str) -> Option<f64> {
+    let s = raw.trim();
+    if s.is_empty() {
+        return None;
+    }
+    let lower = s.to_ascii_lowercase();
+    let base = lower
+        .split(" plus ")
+        .next()
+        .unwrap_or(&lower)
+        .split(" minus ")
+        .next()
+        .unwrap_or(&lower)
+        .trim();
+
+    if let Ok(val) = base.parse::<f64>() {
+        if val.is_finite() && val == 0.0 {
+            return Some(0.0);
+        }
+        return None;
+    }
+
+    let units: [(&str, f64); 6] = [
+        ("pt", 1.0),
+        ("em", 11.0),
+        ("ex", 5.5),
+        ("cm", 28.3465),
+        ("mm", 2.83465),
+        ("in", 72.0),
+    ];
+    for (unit, factor) in units {
+        if let Some(num_part) = base.strip_suffix(unit) {
+            if let Ok(val) = num_part.trim().parse::<f64>() {
+                if val.is_finite() {
+                    return Some(val * factor);
+                }
+            }
+            return None;
+        }
+    }
+    None
+}
+
+fn is_references_heading_title(raw_title: &str) -> bool {
+    let normalized = raw_title.trim().to_lowercase();
+    matches!(
+        normalized.as_str(),
+        "references"
+            | "referencias"
+            | "bibliografía"
+            | "bibliografia"
+            | "bibliography"
+            | "références"
+            | "literatur"
+            | "referências"
+            | "riferimenti"
+    )
+}
+
+fn extract_latex_paragraph_rules(
+    staging_dir: &Path,
+    main_source: &str,
+) -> (
+    Option<bool>,
+    Option<f64>,
+    Option<f64>,
+    Option<f64>,
+    bool,
+) {
+    let stripped_main = strip_tex_comments(main_source);
+    let preamble_part = find_env_tag(&stripped_main, 0, "\\begin", "document")
+        .map(|(start, _)| &stripped_main[..start])
+        .unwrap_or("");
+    let source_justify = if find_tex_command(preamble_part, 0, "\\raggedright").is_some() {
+        Some(false)
+    } else {
+        None
+    };
+
+    let mut visited = HashSet::new();
+    let mut included_sample = String::new();
+    collect_tex_sample_files(&stripped_main, staging_dir, &mut visited, &mut included_sample);
+
+    let mut combined = stripped_main;
+    if !included_sample.is_empty() {
+        combined.push('\n');
+        combined.push_str(&included_sample);
+    }
+
+    let mut source_line_spacing_multiple: Option<f64> = None;
+    let mut cursor = 0usize;
+    let spacing_cmds = [
+        "\\doublespacing",
+        "\\onehalfspacing",
+        "\\singlespacing",
+        "\\linespread",
+    ];
+    while cursor < combined.len() {
+        let mut next: Option<(usize, &str)> = None;
+        for &cmd in &spacing_cmds {
+            if let Some(idx) = find_tex_command(&combined, cursor, cmd) {
+                if next.map_or(true, |(best, _)| idx < best) {
+                    next = Some((idx, cmd));
+                }
+            }
+        }
+        let Some((cmd_idx, cmd)) = next else {
+            break;
+        };
+        let after_cmd = cmd_idx + cmd.len();
+        match cmd {
+            "\\doublespacing" => {
+                source_line_spacing_multiple = Some(2.0);
+                cursor = after_cmd;
+            }
+            "\\onehalfspacing" => {
+                source_line_spacing_multiple = Some(1.5);
+                cursor = after_cmd;
+            }
+            "\\singlespacing" => {
+                source_line_spacing_multiple = Some(1.0);
+                cursor = after_cmd;
+            }
+            "\\linespread" => {
+                if let Some((arg, after_arg)) = extract_braced_arg(&combined, after_cmd) {
+                    if let Ok(n) = arg.trim().parse::<f64>() {
+                        if n.is_finite() && n > 0.0 {
+                            source_line_spacing_multiple = Some((n * 1.2).clamp(1.0, 2.2));
+                        }
+                    }
+                    cursor = after_arg;
+                } else {
+                    cursor = after_cmd;
+                }
+            }
+            _ => {
+                cursor = after_cmd;
+            }
+        }
+    }
+
+    let mut source_first_line_indent_pt: Option<f64> = None;
+    let mut source_paragraph_spacing_pt: Option<f64> = None;
+
+    let mut sl_cursor = 0usize;
+    while let Some(cmd_idx) = find_tex_command(&combined, sl_cursor, "\\setlength") {
+        let after_cmd = cmd_idx + "\\setlength".len();
+        let ws = skip_ascii_whitespace(&combined, after_cmd);
+        let parsed_target = if combined.get(ws..).is_some_and(|s| s.starts_with('{')) {
+            extract_braced_arg(&combined, ws)
+        } else if let Some(rest) = combined.get(ws..) {
+            if rest.starts_with("\\parindent")
+                && is_command_boundary(&combined, ws + "\\parindent".len())
+            {
+                Some(("\\parindent".to_string(), ws + "\\parindent".len()))
+            } else if rest.starts_with("\\parskip")
+                && is_command_boundary(&combined, ws + "\\parskip".len())
+            {
+                Some(("\\parskip".to_string(), ws + "\\parskip".len()))
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+
+        if let Some((target, after_target)) = parsed_target {
+            if let Some((len_raw, after_len)) = extract_braced_arg(&combined, after_target) {
+                if let Some(pt) = parse_length_to_pt(&len_raw) {
+                    match target.trim() {
+                        "\\parindent" => source_first_line_indent_pt = Some(pt),
+                        "\\parskip" => source_paragraph_spacing_pt = Some(pt),
+                        _ => {}
+                    }
+                }
+                sl_cursor = after_len;
+                continue;
+            }
+        }
+        sl_cursor = after_cmd;
+    }
+
+    let has_parskip = collect_referenced_packages(&combined)
+        .iter()
+        .any(|pkg| pkg == "parskip");
+    if has_parskip {
+        source_first_line_indent_pt = source_first_line_indent_pt.or(Some(0.0));
+        source_paragraph_spacing_pt = source_paragraph_spacing_pt.or(Some(6.0));
+    }
+
+    let mut has_explicit_references_heading = false;
+    for cmd in ["\\section", "\\chapter"] {
+        let mut h_cursor = 0usize;
+        while let Some(cmd_idx) = find_tex_command(&combined, h_cursor, cmd) {
+            let mut after = cmd_idx + cmd.len();
+            let ws = skip_ascii_whitespace(&combined, after);
+            if combined.get(ws..).is_some_and(|s| s.starts_with('*')) {
+                after = ws + 1;
+            }
+            if let Some((_, after_opt)) = extract_optional_bracket_arg(&combined, after) {
+                after = after_opt;
+            }
+            if let Some((title, after_arg)) = extract_braced_arg(&combined, after) {
+                if is_references_heading_title(&title) {
+                    has_explicit_references_heading = true;
+                    break;
+                }
+                h_cursor = after_arg;
+            } else {
+                h_cursor = after;
+            }
+        }
+        if has_explicit_references_heading {
+            break;
+        }
+    }
+
+    (
+        source_justify,
+        source_line_spacing_multiple,
+        source_first_line_indent_pt,
+        source_paragraph_spacing_pt,
+        has_explicit_references_heading,
+    )
 }
 
 fn find_env_tag(src: &str, from: usize, cmd: &str, env_name: &str) -> Option<(usize, usize)> {
@@ -2179,8 +2690,464 @@ fn try_rasterize_vector_file(
     Some(png_filename)
 }
 
+fn path_to_posix_string(path: &Path) -> String {
+    path.components()
+        .filter_map(|c| match c {
+            Component::Normal(s) => Some(s.to_string_lossy().into_owned()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+fn staging_relative_posix(staging_dir: &Path, abs_file: &Path) -> Option<String> {
+    if let (Ok(canon_root), Ok(canon_file)) = (staging_dir.canonicalize(), abs_file.canonicalize()) {
+        if let Ok(rel) = canon_file.strip_prefix(&canon_root) {
+            return Some(path_to_posix_string(rel));
+        }
+    }
+    abs_file
+        .strip_prefix(staging_dir)
+        .ok()
+        .map(path_to_posix_string)
+}
+
+fn extract_latex_graphics_paths(tex_source: &str) -> Vec<PathBuf> {
+    let stripped = strip_tex_comments(tex_source);
+    let mut paths = Vec::new();
+    let mut cursor = 0usize;
+
+    while let Some(cmd_idx) = find_tex_command(&stripped, cursor, "\\graphicspath") {
+        let after_cmd = cmd_idx + "\\graphicspath".len();
+        let Some((outer, after_outer)) = extract_braced_arg(&stripped, after_cmd) else {
+            cursor = after_cmd;
+            continue;
+        };
+        let mut inner_pos = 0usize;
+        while inner_pos < outer.len() {
+            inner_pos = skip_ascii_whitespace(&outer, inner_pos);
+            if inner_pos >= outer.len() {
+                break;
+            }
+            if outer[inner_pos..].starts_with('{') {
+                if let Some((entry, next_pos)) = extract_braced_arg(&outer, inner_pos) {
+                    let trimmed = entry.trim();
+                    let norm = trimmed.replace('\\', "/");
+                    let clean_dots = norm.trim_end_matches('/');
+                    let candidate = if clean_dots == "." {
+                        Some(PathBuf::new())
+                    } else {
+                        validate_safe_rel_str(trimmed)
+                    };
+                    if let Some(rel) = candidate {
+                        if !paths.contains(&rel) {
+                            paths.push(rel);
+                        }
+                    }
+                    inner_pos = next_pos;
+                    continue;
+                }
+            }
+            let ch = outer[inner_pos..].chars().next().expect("non-empty slice");
+            inner_pos += ch.len_utf8();
+        }
+        cursor = after_outer;
+    }
+
+    paths
+}
+
+fn try_match_latex_box_wrapper(src: &str, cmd_start: usize) -> Option<(String, usize)> {
+    let rest = &src[cmd_start..];
+    if rest.starts_with("\\resizebox") {
+        let mut after = cmd_start + "\\resizebox".len();
+        if src.get(after..).is_some_and(|s| s.starts_with('*')) {
+            after += 1;
+        } else if !is_command_boundary(src, after) {
+            return None;
+        }
+        let (_, after_w) = extract_braced_arg_outside_comments(src, after)?;
+        let (_, after_h) = extract_braced_arg_outside_comments(src, after_w)?;
+        return extract_braced_arg_outside_comments(src, after_h);
+    }
+    if rest.starts_with("\\scalebox") && is_command_boundary(src, cmd_start + "\\scalebox".len()) {
+        let (_, after_factor) =
+            extract_braced_arg_outside_comments(src, cmd_start + "\\scalebox".len())?;
+        let mut after = after_factor;
+        if let Some((_, after_vfactor)) = extract_optional_bracket_arg(src, after) {
+            after = after_vfactor;
+        }
+        return extract_braced_arg_outside_comments(src, after);
+    }
+    if rest.starts_with("\\adjustbox") && is_command_boundary(src, cmd_start + "\\adjustbox".len())
+    {
+        let (_, after_opts) =
+            extract_braced_arg_outside_comments(src, cmd_start + "\\adjustbox".len())?;
+        return extract_braced_arg_outside_comments(src, after_opts);
+    }
+    if rest.starts_with("\\makebox") && is_command_boundary(src, cmd_start + "\\makebox".len()) {
+        let mut after = cmd_start + "\\makebox".len();
+        for _ in 0..2 {
+            if let Some((_, after_opt)) = extract_optional_bracket_arg(src, after) {
+                after = after_opt;
+            } else {
+                break;
+            }
+        }
+        return extract_braced_arg_outside_comments(src, after);
+    }
+    if rest.starts_with("\\fbox") && is_command_boundary(src, cmd_start + "\\fbox".len()) {
+        return extract_braced_arg_outside_comments(src, cmd_start + "\\fbox".len());
+    }
+    None
+}
+
+fn unwrap_latex_box_wrappers(tex_source: &str) -> String {
+    let mut out = String::with_capacity(tex_source.len());
+    let mut i = 0usize;
+
+    while i < tex_source.len() {
+        let rest = &tex_source[i..];
+
+        if rest.starts_with("\\\\") || rest.starts_with("\\%") {
+            out.push_str(&rest[..2]);
+            i += 2;
+            continue;
+        }
+
+        if rest.starts_with('%') {
+            let line_end = rest.find('\n').map_or(tex_source.len(), |off| i + off + 1);
+            out.push_str(&tex_source[i..line_end]);
+            i = line_end;
+            continue;
+        }
+
+        if rest.starts_with('\\') {
+            if let Some((body, after_wrapper)) = try_match_latex_box_wrapper(tex_source, i) {
+                out.push_str(&unwrap_latex_box_wrappers(&body));
+                i = after_wrapper;
+                continue;
+            }
+        }
+
+        let ch = rest.chars().next().expect("non-empty slice");
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+
+    out
+}
+
+fn infer_custom_col_alignment(def: &str) -> char {
+    if find_tex_command(def, 0, "\\centering").is_some() {
+        return 'c';
+    }
+    if find_tex_command(def, 0, "\\raggedleft").is_some() {
+        return 'r';
+    }
+    if find_tex_command(def, 0, "\\raggedright").is_some() {
+        return 'l';
+    }
+
+    let mut i = 0usize;
+    while i < def.len() {
+        let rest = &def[i..];
+        let ch = rest.chars().next().expect("non-empty slice");
+        if matches!(ch, '>' | '<' | '@' | '!') {
+            if let Some((_, after)) = extract_braced_arg(def, i + 1) {
+                i = after;
+                continue;
+            }
+        }
+        if ch == '{' {
+            if let Some((_, after)) = extract_braced_arg(def, i) {
+                i = after;
+                continue;
+            }
+        }
+        if ch == '[' {
+            if let Some((_, after)) = extract_optional_bracket_arg(def, i) {
+                i = after;
+                continue;
+            }
+        }
+        match ch {
+            'r' | 'R' | 'S' => return 'r',
+            'c' | 'C' => return 'c',
+            'l' | 'L' | 'p' | 'm' | 'b' | 'X' => return 'l',
+            _ => {}
+        }
+        i += ch.len_utf8();
+    }
+    'l'
+}
+
+fn extract_custom_column_types(tex_source: &str) -> HashMap<char, char> {
+    let stripped = strip_tex_comments(tex_source);
+    let mut map = HashMap::new();
+    let mut cursor = 0usize;
+
+    while let Some(cmd_idx) = find_tex_command(&stripped, cursor, "\\newcolumntype") {
+        let after_cmd = cmd_idx + "\\newcolumntype".len();
+        let Some((name, mut after)) = extract_braced_arg(&stripped, after_cmd) else {
+            cursor = after_cmd;
+            continue;
+        };
+        if let Some((_, after_n)) = extract_optional_bracket_arg(&stripped, after) {
+            after = after_n;
+            if let Some((_, after_default)) = extract_optional_bracket_arg(&stripped, after) {
+                after = after_default;
+            }
+        }
+        let Some((def, after_def)) = extract_braced_arg(&stripped, after) else {
+            cursor = after;
+            continue;
+        };
+
+        let trimmed_name = name.trim();
+        let mut chars = trimmed_name.chars();
+        if let (Some(col_ch), None) = (chars.next(), chars.next()) {
+            if col_ch.is_ascii_alphabetic() {
+                map.insert(col_ch, infer_custom_col_alignment(&def));
+            }
+        }
+        cursor = after_def;
+    }
+
+    map
+}
+
+fn simplify_colspec_into(
+    spec: &str,
+    custom_col_types: &HashMap<char, char>,
+    depth: usize,
+    out: &mut String,
+) {
+    let mut i = 0usize;
+    while i < spec.len() {
+        let ch = spec[i..].chars().next().expect("non-empty slice");
+        if ch.is_ascii_whitespace() {
+            i += ch.len_utf8();
+            continue;
+        }
+        match ch {
+            '*' => {
+                if let Some((n_str, after_n)) = extract_braced_arg(spec, i + 1) {
+                    if let Some((inner, after_inner)) = extract_braced_arg(spec, after_n) {
+                        if depth < 8 {
+                            if let Ok(count) = n_str.trim().parse::<usize>() {
+                                let mut sub = String::new();
+                                simplify_colspec_into(&inner, custom_col_types, depth + 1, &mut sub);
+                                if !sub.is_empty() {
+                                    for _ in 0..count.min(100) {
+                                        out.push_str(&sub);
+                                    }
+                                }
+                            }
+                        }
+                        i = after_inner;
+                        continue;
+                    }
+                }
+                i += 1;
+            }
+            '>' | '<' | '@' | '!' => {
+                if let Some((_, after_arg)) = extract_braced_arg(spec, i + 1) {
+                    i = after_arg;
+                    continue;
+                }
+                i += 1;
+            }
+            'l' | 'c' | 'r' | '|' => {
+                out.push(ch);
+                i += 1;
+            }
+            'p' | 'm' | 'b' => {
+                if let Some((width_arg, after_w)) = extract_braced_arg(spec, i + 1) {
+                    out.push_str("p{");
+                    out.push_str(width_arg.trim());
+                    out.push('}');
+                    i = after_w;
+                } else if let Some(&mapped) = custom_col_types.get(&ch) {
+                    out.push(mapped);
+                    i += 1;
+                } else {
+                    i += 1;
+                }
+            }
+            _ if custom_col_types.contains_key(&ch) => {
+                out.push(custom_col_types[&ch]);
+                i += ch.len_utf8();
+                while let Some((_, after_arg)) = extract_braced_arg(spec, i) {
+                    i = after_arg;
+                }
+            }
+            'X' => {
+                out.push('l');
+                i += 1;
+            }
+            'S' => {
+                let mut next_i = i + 1;
+                if let Some((_, after_opt)) = extract_optional_bracket_arg(spec, next_i) {
+                    next_i = after_opt;
+                }
+                out.push('r');
+                i = next_i;
+            }
+            _ => {
+                i += ch.len_utf8();
+            }
+        }
+    }
+}
+
+fn simplify_latex_table_colspec(
+    raw_colspec: &str,
+    custom_col_types: &HashMap<char, char>,
+) -> Option<String> {
+    let mut simplified = String::with_capacity(raw_colspec.len());
+    simplify_colspec_into(raw_colspec, custom_col_types, 0, &mut simplified);
+    if simplified.is_empty() || !simplified.chars().any(|c| matches!(c, 'l' | 'c' | 'r' | 'p')) {
+        return None;
+    }
+    Some(simplified)
+}
+
+fn normalize_latex_table_colspecs(
+    tex_source: &str,
+    custom_col_types: &HashMap<char, char>,
+) -> String {
+    let mut out = String::with_capacity(tex_source.len());
+    let mut i = 0usize;
+
+    while i < tex_source.len() {
+        let rest = &tex_source[i..];
+
+        if rest.starts_with("\\\\") || rest.starts_with("\\%") {
+            out.push_str(&rest[..2]);
+            i += 2;
+            continue;
+        }
+
+        if rest.starts_with('%') {
+            let line_end = rest.find('\n').map_or(tex_source.len(), |off| i + off + 1);
+            out.push_str(&tex_source[i..line_end]);
+            i = line_end;
+            continue;
+        }
+
+        if rest.starts_with("\\begin") && is_command_boundary(tex_source, i + "\\begin".len()) {
+            if let Some((env_name, after_env)) =
+                extract_braced_arg_outside_comments(tex_source, i + "\\begin".len())
+            {
+                let env_trimmed = env_name.trim();
+                let colspec_start = match env_trimmed {
+                    "tabular" | "longtable" => {
+                        let mut after = after_env;
+                        if let Some((_, after_opt)) =
+                            extract_optional_bracket_arg(tex_source, after)
+                        {
+                            after = after_opt;
+                        }
+                        Some(after)
+                    }
+                    "tabularx" | "tabular*" => {
+                        if let Some((_, after_width)) =
+                            extract_braced_arg_outside_comments(tex_source, after_env)
+                        {
+                            let mut after = after_width;
+                            if let Some((_, after_opt)) =
+                                extract_optional_bracket_arg(tex_source, after)
+                            {
+                                after = after_opt;
+                            }
+                            Some(after)
+                        } else {
+                            None
+                        }
+                    }
+                    _ => None,
+                };
+
+                if let Some(after_prefix) = colspec_start {
+                    let open_idx = skip_ascii_whitespace(tex_source, after_prefix);
+                    if let Some((colspec, after_colspec)) =
+                        extract_braced_arg_outside_comments(tex_source, open_idx)
+                    {
+                        if let Some(simplified) =
+                            simplify_latex_table_colspec(&colspec, custom_col_types)
+                        {
+                            if simplified != colspec {
+                                out.push_str(&tex_source[i..open_idx]);
+                                out.push('{');
+                                out.push_str(&simplified);
+                                out.push('}');
+                                i = after_colspec;
+                                continue;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        let ch = rest.chars().next().expect("non-empty slice");
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+
+    out
+}
+
+fn resolve_latex_asset_in_candidates(
+    staging_dir: &Path,
+    base_dir: &Path,
+    graphics_paths: &[PathBuf],
+    rel: &Path,
+) -> Option<PathBuf> {
+    let mut roots: Vec<PathBuf> = Vec::new();
+    let mut push_root = |root: PathBuf| {
+        if !roots.contains(&root) {
+            roots.push(root);
+        }
+    };
+
+    push_root(base_dir.to_path_buf());
+    push_root(staging_dir.to_path_buf());
+    for gpath in graphics_paths {
+        if gpath.as_os_str().is_empty() {
+            push_root(base_dir.to_path_buf());
+            push_root(staging_dir.to_path_buf());
+        } else {
+            push_root(base_dir.join(gpath));
+            push_root(staging_dir.join(gpath));
+        }
+    }
+
+    let canon_staging = staging_dir.canonicalize().ok();
+    for root in roots {
+        if let Some(found) = resolve_confined_existing_file(&root, rel) {
+            if let Some(ref canon_stage) = canon_staging {
+                if let Ok(canon_found) = found.canonicalize() {
+                    if canon_found.starts_with(canon_stage) {
+                        return Some(canon_found);
+                    }
+                    continue;
+                }
+            }
+            if found.starts_with(staging_dir) {
+                return Some(found);
+            }
+        }
+    }
+
+    None
+}
+
 fn try_rasterize_latex_figure_target(
     staging_dir: &Path,
+    base_dir: &Path,
+    graphics_paths: &[PathBuf],
     raw_target: &str,
     fig_counter: &mut usize,
 ) -> Option<String> {
@@ -2188,48 +3155,74 @@ fn try_rasterize_latex_figure_target(
     if trimmed.is_empty() || trimmed.contains("://") {
         return None;
     }
-    let file_name_part = Path::new(trimmed)
+    let normalized_slashes = trimmed.replace('\\', "/");
+    let file_name_part = Path::new(&normalized_slashes)
         .file_name()
         .and_then(|s| s.to_str())
         .unwrap_or(trimmed);
-    if file_name_part.starts_with("__sb_icon_") || file_name_part.starts_with("__sb_swish_bar") {
+    if file_name_part.starts_with("__sb_icon_")
+        || file_name_part.starts_with("__sb_swish_bar")
+        || file_name_part.starts_with("__sb_fig_")
+    {
         return None;
     }
 
-    let lower = trimmed.to_ascii_lowercase();
-    let (resolved_abs, is_pdf) = if lower.ends_with(".pdf") || lower.ends_with(".svg") {
+    let lower = normalized_slashes.to_ascii_lowercase();
+    if lower.ends_with(".pdf") || lower.ends_with(".svg") {
         let rel = validate_safe_rel_str(trimmed)?;
-        let abs = resolve_confined_existing_file(staging_dir, &rel)?;
-        (abs, lower.ends_with(".pdf"))
-    } else if Path::new(trimmed).extension().is_none() {
-        for ext in [".png", ".jpg", ".jpeg", ".PNG", ".JPG", ".JPEG"] {
+        let abs = resolve_latex_asset_in_candidates(staging_dir, base_dir, graphics_paths, &rel)?;
+        return try_rasterize_vector_file(staging_dir, &abs, lower.ends_with(".pdf"), fig_counter);
+    }
+
+    if lower.ends_with(".png")
+        || lower.ends_with(".jpg")
+        || lower.ends_with(".jpeg")
+        || lower.ends_with(".gif")
+        || lower.ends_with(".webp")
+    {
+        let rel = validate_safe_rel_str(trimmed)?;
+        let abs = resolve_latex_asset_in_candidates(staging_dir, base_dir, graphics_paths, &rel)?;
+        let posix = staging_relative_posix(staging_dir, &abs)?;
+        if posix != raw_target {
+            return Some(posix);
+        }
+        return None;
+    }
+
+    if Path::new(&normalized_slashes).extension().is_none() {
+        for ext in [".png", ".jpg", ".jpeg", ".gif", ".PNG", ".JPG", ".JPEG", ".GIF"] {
             if let Some(rel) = validate_safe_rel_str(&format!("{trimmed}{ext}")) {
-                if resolve_confined_existing_file(staging_dir, &rel).is_some() {
+                if let Some(abs) =
+                    resolve_latex_asset_in_candidates(staging_dir, base_dir, graphics_paths, &rel)
+                {
+                    let posix = staging_relative_posix(staging_dir, &abs)?;
+                    if posix != raw_target {
+                        return Some(posix);
+                    }
                     return None;
                 }
             }
         }
-        let mut found: Option<(PathBuf, bool)> = None;
         for (ext, pdf) in [(".pdf", true), (".svg", false), (".PDF", true), (".SVG", false)] {
             if let Some(rel) = validate_safe_rel_str(&format!("{trimmed}{ext}")) {
-                if let Some(abs) = resolve_confined_existing_file(staging_dir, &rel) {
-                    found = Some((abs, pdf));
-                    break;
+                if let Some(abs) =
+                    resolve_latex_asset_in_candidates(staging_dir, base_dir, graphics_paths, &rel)
+                {
+                    return try_rasterize_vector_file(staging_dir, &abs, pdf, fig_counter);
                 }
             }
         }
-        found?
-    } else {
-        return None;
-    };
+    }
 
-    try_rasterize_vector_file(staging_dir, &resolved_abs, is_pdf, fig_counter)
+    None
 }
 
 /// Rasterizes `.pdf` and `.svg` `\includegraphics` targets confined inside `staging_dir`
-/// into `__sb_fig_<n>.png` and rewrites their `{target}` references.
+/// into `__sb_fig_<n>.png` and normalizes resolved raster paths to staging-relative POSIX paths.
 fn rasterize_latex_vector_figures(
     staging_dir: &Path,
+    base_dir: &Path,
+    graphics_paths: &[PathBuf],
     tex_source: &str,
     fig_counter: &mut usize,
 ) -> String {
@@ -2263,12 +3256,16 @@ fn rasterize_latex_vector_figures(
             }
             let open_idx = skip_ascii_whitespace(tex_source, after);
             if let Some((target, after_arg)) = extract_braced_arg(tex_source, open_idx) {
-                if let Some(png_name) =
-                    try_rasterize_latex_figure_target(staging_dir, &target, fig_counter)
-                {
+                if let Some(resolved_target) = try_rasterize_latex_figure_target(
+                    staging_dir,
+                    base_dir,
+                    graphics_paths,
+                    &target,
+                    fig_counter,
+                ) {
                     out.push_str(&tex_source[i..open_idx]);
                     out.push('{');
-                    out.push_str(&png_name);
+                    out.push_str(&resolved_target);
                     out.push('}');
                     i = after_arg;
                     continue;
@@ -2332,6 +3329,7 @@ fn starts_justifiable_paragraph(src: &str, after_ws: usize) -> bool {
 fn transform_tex_body_and_inputs(
     src: &str,
     staging_dir: &Path,
+    graphics_paths: &[PathBuf],
     fullonly_excluded: bool,
     seen_printbibliography: &mut bool,
     visited_inputs: &mut HashSet<PathBuf>,
@@ -2418,6 +3416,7 @@ fn transform_tex_body_and_inputs(
                             let transformed = transform_tex_body_and_inputs(
                                 &with_icons,
                                 staging_dir,
+                                graphics_paths,
                                 fullonly_excluded,
                                 seen_printbibliography,
                                 visited_inputs,
@@ -2425,8 +3424,11 @@ fn transform_tex_body_and_inputs(
                                 rewrote_icons,
                                 fig_counter,
                             )?;
+                            let input_dir = input_path.parent().unwrap_or(staging_dir);
                             let final_input = rasterize_latex_vector_figures(
                                 staging_dir,
+                                input_dir,
+                                graphics_paths,
                                 &transformed,
                                 fig_counter,
                             );
@@ -2458,9 +3460,33 @@ fn transform_tex_body_and_inputs(
     Ok(out)
 }
 
+fn resolve_tex_file_in_staging_or_base(
+    staging_dir: &Path,
+    base_dir: &Path,
+    raw_name: &str,
+) -> Option<PathBuf> {
+    if base_dir != staging_dir {
+        if let Some(found) = resolve_tex_file_in_staging(base_dir, raw_name) {
+            if let (Ok(canon_stage), Ok(canon_found)) =
+                (staging_dir.canonicalize(), found.canonicalize())
+            {
+                if canon_found.starts_with(&canon_stage) {
+                    return Some(canon_found);
+                }
+            } else if found.starts_with(staging_dir) {
+                return Some(found);
+            }
+        }
+    }
+    resolve_tex_file_in_staging(staging_dir, raw_name)
+}
+
 fn process_non_curve_tex_includes(
     src: &str,
     staging_dir: &Path,
+    base_dir: &Path,
+    graphics_paths: &[PathBuf],
+    custom_col_types: &HashMap<char, char>,
     visited: &mut HashSet<PathBuf>,
     icon_stager: &mut IconStager<'_>,
     rewrote_icons: &mut bool,
@@ -2475,7 +3501,9 @@ fn process_non_curve_tex_includes(
                 continue;
             }
             if let Some((name, after_arg)) = extract_braced_arg(src, after_cmd) {
-                if let Some(input_path) = resolve_tex_file_in_staging(staging_dir, &name) {
+                if let Some(input_path) =
+                    resolve_tex_file_in_staging_or_base(staging_dir, base_dir, &name)
+                {
                     if visited.insert(input_path.clone()) {
                         let raw = std::fs::read_to_string(&input_path).map_err(|e| {
                             format!(
@@ -2483,11 +3511,17 @@ fn process_non_curve_tex_includes(
                                 input_path.display()
                             )
                         })?;
+                        let input_dir = input_path.parent().unwrap_or(staging_dir);
                         let with_icons =
                             rewrite_latex_icons_in_text(&raw, icon_stager, rewrote_icons)?;
+                        let unwrapped = unwrap_latex_box_wrappers(&with_icons);
+                        let normalized_tables =
+                            normalize_latex_table_colspecs(&unwrapped, custom_col_types);
                         let with_figs = rasterize_latex_vector_figures(
                             staging_dir,
-                            &with_icons,
+                            input_dir,
+                            graphics_paths,
+                            &normalized_tables,
                             fig_counter,
                         );
                         if with_figs != raw {
@@ -2501,6 +3535,9 @@ fn process_non_curve_tex_includes(
                         process_non_curve_tex_includes(
                             &with_figs,
                             staging_dir,
+                            input_dir,
+                            graphics_paths,
+                            custom_col_types,
                             visited,
                             icon_stager,
                             rewrote_icons,
@@ -2602,8 +3639,19 @@ pub fn prepare_staged_latex_project(
     let (source_body_font, source_heading_font, source_heading_is_sans) =
         extract_latex_source_fonts(staging_dir, &main_source);
 
+    let main_dir = main_abs.parent().unwrap_or(staging_dir);
+    let graphics_paths = extract_latex_graphics_paths(&main_source);
+    let custom_col_types = extract_custom_column_types(&main_source);
+
     if !is_curve_document(&main_source) {
         let use_numbered_sections = project_has_unstarred_latex_section(staging_dir, &main_source);
+        let (
+            source_justify,
+            source_line_spacing_multiple,
+            source_first_line_indent_pt,
+            source_paragraph_spacing_pt,
+            has_explicit_references_heading,
+        ) = extract_latex_paragraph_rules(staging_dir, &main_source);
         let marker_hex = docx_assets::normalize_hex_color(
             marker_color.as_deref().or(accent_color.as_deref()),
             "0F4761",
@@ -2622,11 +3670,21 @@ pub fn prepare_staged_latex_project(
 
             let body_icons =
                 rewrite_latex_icons_in_text(body, &mut icon_stager, &mut rewrote_icons)?;
-            let body_figs =
-                rasterize_latex_vector_figures(staging_dir, &body_icons, &mut fig_counter);
+            let body_unwrapped = unwrap_latex_box_wrappers(&body_icons);
+            let body_tables = normalize_latex_table_colspecs(&body_unwrapped, &custom_col_types);
+            let body_figs = rasterize_latex_vector_figures(
+                staging_dir,
+                main_dir,
+                &graphics_paths,
+                &body_tables,
+                &mut fig_counter,
+            );
             process_non_curve_tex_includes(
                 &body_figs,
                 staging_dir,
+                main_dir,
+                &graphics_paths,
+                &custom_col_types,
                 &mut visited_inputs,
                 &mut icon_stager,
                 &mut rewrote_icons,
@@ -2652,11 +3710,21 @@ pub fn prepare_staged_latex_project(
         } else {
             let with_icons =
                 rewrite_latex_icons_in_text(&main_source, &mut icon_stager, &mut rewrote_icons)?;
-            let with_figs =
-                rasterize_latex_vector_figures(staging_dir, &with_icons, &mut fig_counter);
+            let unwrapped = unwrap_latex_box_wrappers(&with_icons);
+            let normalized_tables = normalize_latex_table_colspecs(&unwrapped, &custom_col_types);
+            let with_figs = rasterize_latex_vector_figures(
+                staging_dir,
+                main_dir,
+                &graphics_paths,
+                &normalized_tables,
+                &mut fig_counter,
+            );
             process_non_curve_tex_includes(
                 &with_figs,
                 staging_dir,
+                main_dir,
+                &graphics_paths,
+                &custom_col_types,
                 &mut visited_inputs,
                 &mut icon_stager,
                 &mut rewrote_icons,
@@ -2688,6 +3756,11 @@ pub fn prepare_staged_latex_project(
             source_heading_font,
             source_heading_is_sans,
             header_contact_line_count: 0,
+            source_justify,
+            source_line_spacing_multiple,
+            source_first_line_indent_pt,
+            source_paragraph_spacing_pt,
+            has_explicit_references_heading,
         });
     }
 
@@ -2752,6 +3825,7 @@ pub fn prepare_staged_latex_project(
     let normalized_body_no_figs = transform_tex_body_and_inputs(
         &body_with_icons,
         staging_dir,
+        &graphics_paths,
         fullonly_excluded,
         &mut seen_printbibliography,
         &mut visited_inputs,
@@ -2759,8 +3833,13 @@ pub fn prepare_staged_latex_project(
         &mut rewrote_icons,
         &mut fig_counter,
     )?;
-    let normalized_body =
-        rasterize_latex_vector_figures(staging_dir, &normalized_body_no_figs, &mut fig_counter);
+    let normalized_body = rasterize_latex_vector_figures(
+        staging_dir,
+        main_dir,
+        &graphics_paths,
+        &normalized_body_no_figs,
+        &mut fig_counter,
+    );
 
     let include_title = !(has_leftheader && has_makeheaders);
     let clean_preamble = build_clean_pandoc_preamble(preamble, include_title);
@@ -2799,6 +3878,7 @@ pub fn prepare_staged_latex_project(
         source_heading_font,
         source_heading_is_sans,
         header_contact_line_count,
+        ..Default::default()
     })
 }
 
@@ -3108,8 +4188,9 @@ fn resolve_typst_file_in_staging(
         if let Some(found) = resolve_confined_existing_file(staging_dir, &rel) {
             return Some(found);
         }
-    } else if current_dir != staging_dir && !trimmed.contains('\\') {
-        let cand = current_dir.join(trimmed);
+    } else if current_dir != staging_dir {
+        let normalized_slashes = trimmed.replace('\\', "/");
+        let cand = current_dir.join(&normalized_slashes);
         if cand.is_file() {
             if let (Ok(canon_root), Ok(canon_file)) = (staging_dir.canonicalize(), cand.canonicalize())
             {
@@ -3214,6 +4295,123 @@ fn collect_typst_includes(
     Ok(())
 }
 
+fn split_typst_top_level_arg_spans(inner: &str) -> Vec<(usize, usize)> {
+    let mut spans = Vec::new();
+    let mut start = 0usize;
+    let mut paren_depth = 0usize;
+    let mut bracket_depth = 0usize;
+    let mut brace_depth = 0usize;
+    let mut in_string = false;
+    let mut escaped = false;
+
+    for (idx, ch) in inner.char_indices() {
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                in_string = false;
+            }
+            continue;
+        }
+        match ch {
+            '"' => in_string = true,
+            '(' => paren_depth += 1,
+            ')' if paren_depth > 0 => paren_depth -= 1,
+            '[' => bracket_depth += 1,
+            ']' if bracket_depth > 0 => bracket_depth -= 1,
+            '{' => brace_depth += 1,
+            '}' if brace_depth > 0 => brace_depth -= 1,
+            ',' if paren_depth == 0 && bracket_depth == 0 && brace_depth == 0 => {
+                spans.push((start, idx));
+                start = idx + 1;
+            }
+            _ => {}
+        }
+    }
+    spans.push((start, inner.len()));
+    spans
+}
+
+fn find_typst_top_level_colon(arg: &str) -> Option<usize> {
+    let mut paren_depth = 0usize;
+    let mut bracket_depth = 0usize;
+    let mut brace_depth = 0usize;
+    let mut in_string = false;
+    let mut escaped = false;
+
+    for (idx, ch) in arg.char_indices() {
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                in_string = false;
+            }
+            continue;
+        }
+        match ch {
+            '"' => in_string = true,
+            '(' => paren_depth += 1,
+            ')' if paren_depth > 0 => paren_depth -= 1,
+            '[' => bracket_depth += 1,
+            ']' if bracket_depth > 0 => bracket_depth -= 1,
+            '{' => brace_depth += 1,
+            '}' if brace_depth > 0 => brace_depth -= 1,
+            ':' if paren_depth == 0 && bracket_depth == 0 && brace_depth == 0 => {
+                return Some(idx);
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn find_typst_image_path_literal_span(
+    typ_source: &str,
+    open_paren: usize,
+) -> Option<(String, usize, usize, usize)> {
+    let (inner, after_paren) = extract_typst_paren_args(typ_source, open_paren)?;
+    let inner_base = open_paren + 1;
+    let mut first_positional: Option<(String, usize, usize, usize)> = None;
+
+    for (arg_start, arg_end) in split_typst_top_level_arg_spans(&inner) {
+        let arg = &inner[arg_start..arg_end];
+        if let Some(colon_idx) = find_typst_top_level_colon(arg) {
+            let key = arg[..colon_idx].trim();
+            if key == "path" {
+                let val_start = skip_ascii_whitespace(arg, colon_idx + 1);
+                if let Some((raw_path, after_q)) = parse_typst_string_literal(arg, val_start) {
+                    if arg[after_q..].trim().is_empty() {
+                        return Some((
+                            raw_path,
+                            inner_base + arg_start + val_start,
+                            inner_base + arg_start + after_q,
+                            after_paren,
+                        ));
+                    }
+                }
+            }
+        } else if first_positional.is_none() {
+            let val_start = skip_ascii_whitespace(arg, 0);
+            if let Some((raw_path, after_q)) = parse_typst_string_literal(arg, val_start) {
+                if arg[after_q..].trim().is_empty() {
+                    first_positional = Some((
+                        raw_path,
+                        inner_base + arg_start + val_start,
+                        inner_base + arg_start + after_q,
+                        after_paren,
+                    ));
+                }
+            }
+        }
+    }
+
+    first_positional
+}
+
 fn rasterize_typst_vector_images(
     staging_dir: &Path,
     typ_file_dir: &Path,
@@ -3299,33 +4497,62 @@ fn rasterize_typst_vector_images(
         if let Some(after_kw) = after_img {
             let open_paren = skip_ascii_whitespace(typ_source, after_kw);
             if typ_source.get(open_paren..).is_some_and(|s| s.starts_with('(')) {
-                let quote_idx = skip_ascii_whitespace(typ_source, open_paren + 1);
-                if let Some((raw_path, after_quote)) =
-                    parse_typst_string_literal(typ_source, quote_idx)
+                if let Some((raw_path, quote_start, quote_end, after_paren)) =
+                    find_typst_image_path_literal_span(typ_source, open_paren)
                 {
                     let trimmed = raw_path.trim();
-                    let lower = trimmed.to_ascii_lowercase();
-                    let file_name_part = Path::new(trimmed)
+                    let normalized_slashes = trimmed.replace('\\', "/");
+                    let lower = normalized_slashes.to_ascii_lowercase();
+                    let file_name_part = Path::new(&normalized_slashes)
                         .file_name()
                         .and_then(|s| s.to_str())
                         .unwrap_or(trimmed);
-                    if !file_name_part.starts_with("__sb_fig_")
+                    if !trimmed.is_empty()
+                        && !trimmed.contains("://")
+                        && !file_name_part.starts_with("__sb_fig_")
                         && !file_name_part.starts_with("__sb_icon_")
-                        && (lower.ends_with(".pdf") || lower.ends_with(".svg"))
                     {
-                        if let Some(abs_path) =
-                            resolve_typst_file_in_staging(staging_dir, typ_file_dir, trimmed)
-                        {
-                            let is_pdf = lower.ends_with(".pdf");
-                            if let Some(png_name) =
-                                try_rasterize_vector_file(staging_dir, &abs_path, is_pdf, fig_counter)
+                        if lower.ends_with(".pdf") || lower.ends_with(".svg") {
+                            if let Some(abs_path) =
+                                resolve_typst_file_in_staging(staging_dir, typ_file_dir, trimmed)
                             {
-                                out.push_str(&typ_source[i..quote_idx]);
-                                out.push('"');
-                                out.push_str(&png_name);
-                                out.push('"');
-                                i = after_quote;
-                                continue;
+                                let is_pdf = lower.ends_with(".pdf");
+                                if let Some(png_name) = try_rasterize_vector_file(
+                                    staging_dir,
+                                    &abs_path,
+                                    is_pdf,
+                                    fig_counter,
+                                ) {
+                                    out.push_str(&typ_source[i..quote_start]);
+                                    out.push('"');
+                                    out.push_str(&png_name);
+                                    out.push('"');
+                                    out.push_str(&typ_source[quote_end..after_paren]);
+                                    i = after_paren;
+                                    continue;
+                                }
+                            }
+                        } else if lower.ends_with(".png")
+                            || lower.ends_with(".jpg")
+                            || lower.ends_with(".jpeg")
+                            || lower.ends_with(".gif")
+                            || lower.ends_with(".webp")
+                        {
+                            if let Some(abs_path) =
+                                resolve_typst_file_in_staging(staging_dir, typ_file_dir, trimmed)
+                            {
+                                if let Some(posix) = staging_relative_posix(staging_dir, &abs_path)
+                                {
+                                    if posix != raw_path {
+                                        out.push_str(&typ_source[i..quote_start]);
+                                        out.push('"');
+                                        out.push_str(&posix);
+                                        out.push('"');
+                                        out.push_str(&typ_source[quote_end..after_paren]);
+                                        i = after_paren;
+                                        continue;
+                                    }
+                                }
                             }
                         }
                     }
@@ -3338,6 +4565,62 @@ fn rasterize_typst_vector_images(
     }
 
     out
+}
+
+/// Extracts the first non-grayscale hex RGB color (`rgb("#RRGGBB")`) from Typst source.
+pub fn extract_typst_accent_color(source: &str) -> Option<String> {
+    let stripped = strip_typst_comments(source);
+    let bytes = stripped.as_bytes();
+    let mut i = 0usize;
+
+    while i + 3 <= bytes.len() {
+        let is_rgb = bytes[i..i + 3].eq_ignore_ascii_case(b"rgb");
+        let prev_ok = i == 0
+            || stripped[..i]
+                .chars()
+                .next_back()
+                .is_none_or(|ch| !is_typst_ident_char(ch));
+        if is_rgb && prev_ok {
+            let open_paren = skip_ascii_whitespace(&stripped, i + 3);
+            if bytes.get(open_paren) == Some(&b'(') {
+                let quote_idx = skip_ascii_whitespace(&stripped, open_paren + 1);
+                if let Some(&quote) = bytes.get(quote_idx) {
+                    if quote == b'"' || quote == b'\'' {
+                        let mut pos = quote_idx + 1;
+                        if bytes.get(pos) == Some(&b'#') {
+                            pos += 1;
+                            if pos + 6 <= bytes.len()
+                                && bytes[pos..pos + 6].iter().all(|b| b.is_ascii_hexdigit())
+                                && bytes.get(pos + 6) == Some(&quote)
+                            {
+                                let close_paren = skip_ascii_whitespace(&stripped, pos + 7);
+                                if bytes.get(close_paren) == Some(&b')') {
+                                    let hex = &stripped[pos..pos + 6];
+                                    if let (Ok(r), Ok(g), Ok(b)) = (
+                                        u8::from_str_radix(&hex[0..2], 16),
+                                        u8::from_str_radix(&hex[2..4], 16),
+                                        u8::from_str_radix(&hex[4..6], 16),
+                                    ) {
+                                        let max_c = r.max(g).max(b);
+                                        let min_c = r.min(g).min(b);
+                                        let chroma = max_c - min_c;
+                                        if chroma >= 25 && (max_c >= 48 || chroma >= 40) {
+                                            return Some(hex.to_ascii_uppercase());
+                                        }
+                                    }
+                                    i = close_paren + 1;
+                                    continue;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        i += stripped[i..].chars().next().map_or(1, char::len_utf8);
+    }
+
+    None
 }
 
 /// Prepares a staged Typst project in `staging_dir` for high-fidelity Pandoc `.docx` conversion.
@@ -3373,6 +4656,10 @@ pub fn prepare_staged_typst_project(
     let mut explicit_lang: Option<String> = None;
     let mut source_body_font: Option<String> = None;
     let mut use_numbered_sections = false;
+    let mut source_justify: Option<bool> = None;
+    let mut source_line_spacing_multiple: Option<f64> = None;
+    let mut source_first_line_indent_pt: Option<f64> = None;
+    let mut source_paragraph_spacing_pt: Option<f64> = None;
     let mut combined_stripped = String::new();
 
     for (_, raw_content) in &all_files {
@@ -3404,6 +4691,37 @@ pub fn prepare_staged_typst_project(
             }
         }
 
+        for par_args in find_typst_set_calls(&stripped, "par") {
+            for arg in split_typst_top_level_args(&par_args) {
+                if let Some((key, val)) = arg.split_once(':') {
+                    match key.trim() {
+                        "justify" => match val.trim() {
+                            "true" => source_justify = Some(true),
+                            "false" => source_justify = Some(false),
+                            _ => {}
+                        },
+                        "first-line-indent" => {
+                            if let Some(pt) = parse_length_to_pt(val) {
+                                source_first_line_indent_pt = Some(pt);
+                            }
+                        }
+                        "spacing" => {
+                            if let Some(pt) = parse_length_to_pt(val) {
+                                source_paragraph_spacing_pt = Some(pt);
+                            }
+                        }
+                        "leading" => {
+                            if let Some(leading_pt) = parse_length_to_pt(val) {
+                                source_line_spacing_multiple =
+                                    Some(((leading_pt + 11.0) / 11.0).clamp(1.0, 2.2));
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+
         if !use_numbered_sections {
             for heading_args in find_typst_set_calls(&stripped, "heading") {
                 for arg in split_typst_top_level_args(&heading_args) {
@@ -3419,6 +4737,24 @@ pub fn prepare_staged_typst_project(
             }
         }
     }
+
+    let has_explicit_references_heading = combined_stripped.lines().any(|line| {
+        let trimmed = line.trim_start();
+        let Some(after_eq) = trimmed.strip_prefix('=') else {
+            return false;
+        };
+        if after_eq.starts_with('=')
+            || !after_eq.chars().next().is_some_and(char::is_whitespace)
+        {
+            return false;
+        }
+        let raw_title = after_eq.trim();
+        let title_without_label = match raw_title.rfind(" <") {
+            Some(idx) if raw_title.ends_with('>') => raw_title[..idx].trim(),
+            _ => raw_title,
+        };
+        is_references_heading_title(title_without_label)
+    });
 
     let detected_language = explicit_lang
         .or_else(|| score_language_from_text(&combined_stripped).map(str::to_string))
@@ -3439,20 +4775,34 @@ pub fn prepare_staged_typst_project(
         }
     }
 
+    let accent_color = extract_typst_accent_color(&combined_stripped);
+    let lua_filter_path = staging_dir.join(TYPST_LUA_FILTER_FILENAME);
+    std::fs::write(&lua_filter_path, TYPST_LUA_FILTER).map_err(|e| {
+        format!(
+            "export.io_failed: Failed writing Typst Lua filter {}: {e}",
+            lua_filter_path.display()
+        )
+    })?;
+
     Ok(StagedLatexPrepInfo {
         is_curve: false,
-        accent_color: None,
+        accent_color,
         swish_color: None,
         marker_color: None,
         detected_language,
         photo_rel_path: None,
-        lua_filter_path: None,
+        lua_filter_path: Some(lua_filter_path),
         use_numbered_sections,
         has_inline_icons: false,
         source_body_font,
         source_heading_font: None,
         source_heading_is_sans: None,
         header_contact_line_count: 0,
+        source_justify,
+        source_line_spacing_multiple,
+        source_first_line_indent_pt,
+        source_paragraph_spacing_pt,
+        has_explicit_references_heading,
     })
 }
 
@@ -3623,6 +4973,7 @@ Hello world.
                 source_heading_font: None,
                 source_heading_is_sans: None,
                 header_contact_line_count: 0,
+                ..Default::default()
             }
         );
         assert_eq!(dir.read("main.tex"), original);
@@ -3961,7 +5312,7 @@ Code: \faGithub, Brand: \simpleicon{x}, Author: \orcidlink{0000-0001-2345-6789}.
         assert!(prepared.contains("\\includegraphics[width=0.8\\textwidth]{__sb_fig_1.png}"));
         assert!(prepared.contains("\\includegraphics{__sb_fig_2.png}"));
         assert!(prepared.contains("\\includegraphics{__sb_fig_3.png}"));
-        assert!(prepared.contains("\\includegraphics{prefer_raster}"));
+        assert!(prepared.contains("\\includegraphics{prefer_raster.png}"));
         assert!(prepared.contains("\\includegraphics{__sb_icon_keep.png}"));
 
         let png_sig = b"\x89PNG\r\n\x1a\n";
@@ -4344,5 +5695,280 @@ Resumen breve.
             ),
             "en-US"
         );
+    }
+
+    #[test]
+    fn unwraps_resizebox_scalebox_and_normalizes_table_colspecs() {
+        let src = r#"
+\documentclass{article}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+\newcolumntype{C}{>{\centering\arraybackslash}X}
+\newcolumntype{R}{>{\raggedleft\arraybackslash}X}
+\begin{document}
+% \resizebox{\textwidth}{!}{\begin{tabular}{X}\end{tabular}}
+\resizebox{\textwidth}{!}{%
+  \fbox{\begin{tabularx}{\textwidth}{L C R S[table-format=1.2]}
+  A & B & C & 1.23 \\
+  \end{tabularx}}%
+}
+\resizebox*{0.8\linewidth}{!}{\scalebox{0.9}[1.1]{\makebox[\textwidth][c]{\adjustbox{max width=\textwidth}{\begin{tabular}[t]{|*{2}{>{\bfseries}l}|m{2cm}|b{3cm}|S|}
+1 & 2 & 3 & 4 & 5 \\
+\end{tabular}}}}}
+\begin{longtable}[c]{lcccr}
+x & y & z & w & v \\
+\end{longtable}
+\begin{tabular*}{\linewidth}{@{} l c r @{}}
+a & b & c \\
+\end{tabular*}
+\end{document}
+"#;
+
+        let dir = TestStagingDir::new("wrappers-tables");
+        dir.write("main.tex", src);
+        prepare_staged_latex_project(&dir.path, Path::new("main.tex"))
+            .expect("prepare wrappers and tables");
+
+        let prepared = dir.read("main.tex");
+        assert!(prepared.contains("% \\resizebox{\\textwidth}{!}{\\begin{tabular}{X}\\end{tabular}}"));
+        assert_eq!(prepared.matches("\\resizebox{").count(), 1);
+        assert!(!prepared.contains("\\resizebox*{"));
+        assert!(!prepared.contains("\\scalebox{"));
+        assert!(!prepared.contains("\\makebox["));
+        assert!(!prepared.contains("\\adjustbox{"));
+        assert!(!prepared.contains("\\fbox{"));
+
+        assert!(prepared.contains("\\begin{tabularx}{\\textwidth}{lcrr}"));
+        assert!(prepared.contains("\\begin{tabular}[t]{|ll|p{2cm}|p{3cm}|r|}"));
+        assert!(prepared.contains("\\begin{longtable}[c]{lcccr}"));
+        assert!(prepared.contains("\\begin{tabular*}{\\linewidth}{lcr}"));
+    }
+
+    #[test]
+    fn resolves_graphicspath_extensionless_and_windows_backslash_images() {
+        let dir = TestStagingDir::new("graphicspath-images");
+        let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 40"><rect width="80" height="40" fill="#2563eb"/></svg>"##;
+
+        dir.write("assets/sample.png", "PNGDATA");
+        dir.write_bytes("assets/vector_only.svg", svg);
+        dir.write("sections/local.png", "LOCALPNG");
+        dir.write(
+            "sections/ch1.tex",
+            r#"
+\section{Chapter One}
+\resizebox{\textwidth}{!}{\includegraphics{local.png}}
+\begin{tabularx}{\textwidth}{X S}
+k & 42 \\
+\end{tabularx}
+"#,
+        );
+        dir.write(
+            "main.tex",
+            r#"
+\documentclass{article}
+% \graphicspath{{ignored/}}
+\graphicspath{{./}{assets/}{../outside/}}
+\begin{document}
+\includegraphics{sample.png}
+\includegraphics{sample}
+\includegraphics{vector_only}
+\includegraphics{assets\sample.png}
+\input{sections/ch1}
+\end{document}
+"#,
+        );
+
+        let gpaths = extract_latex_graphics_paths(&dir.read("main.tex"));
+        assert_eq!(gpaths, vec![PathBuf::new(), PathBuf::from("assets")]);
+
+        prepare_staged_latex_project(&dir.path, Path::new("main.tex"))
+            .expect("prepare graphicspath and includes");
+
+        let prepared_main = dir.read("main.tex");
+        assert_eq!(
+            prepared_main.matches("\\includegraphics{assets/sample.png}").count(),
+            3
+        );
+        assert!(prepared_main.contains("\\includegraphics{__sb_fig_1.png}"));
+
+        let prepared_ch1 = dir.read("sections/ch1.tex");
+        assert!(!prepared_ch1.contains("\\resizebox"));
+        assert!(prepared_ch1.contains("\\includegraphics{sections/local.png}"));
+        assert!(prepared_ch1.contains("\\begin{tabularx}{\\textwidth}{lr}"));
+    }
+
+    #[test]
+    fn typst_normalizes_root_relative_and_named_first_images() {
+        let dir = TestStagingDir::new("typst-named-images");
+        let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 40"><rect width="80" height="40" fill="#16a34a"/></svg>"##;
+
+        dir.write_bytes("assets/diagram.svg", svg);
+        dir.write("assets/sample.png", "PNGDATA");
+        dir.write("sections/local.png", "LOCALPNG");
+        dir.write(
+            "sections/part.typ",
+            r#"
+= Part
+#image("local.png")
+#image(path: "/assets/sample.png", alt: "keep.png")
+"#,
+        );
+        dir.write(
+            "main.typ",
+            r#"
+= Title
+#image(width: 80%, "assets/diagram.svg")
+#image(path: "/assets/sample.png")
+#image("assets\\sample.png", alt: "do-not-touch.png")
+#include "sections/part.typ"
+"#,
+        );
+
+        prepare_staged_typst_project(&dir.path, Path::new("main.typ")).expect("prepare typst");
+
+        let prepared_main = dir.read("main.typ");
+        assert!(prepared_main.contains(r#"#image(width: 80%, "__sb_fig_1.png")"#));
+        assert!(prepared_main.contains(r#"#image(path: "assets/sample.png")"#));
+        assert!(prepared_main.contains(r#"#image("assets/sample.png", alt: "do-not-touch.png")"#));
+
+        let prepared_part = dir.read("sections/part.typ");
+        assert!(prepared_part.contains(r#"#image("sections/local.png")"#));
+        assert!(prepared_part.contains(r#"#image(path: "assets/sample.png", alt: "keep.png")"#));
+    }
+
+    #[test]
+    fn extracts_latex_paragraph_rules_and_references_heading() {
+        let dir = TestStagingDir::new("latex-par-rules");
+        dir.write(
+            "sections/refs.tex",
+            r#"
+\setlength{\parindent}{1.5em}
+\section*{Referencias}
+"#,
+        );
+        dir.write(
+            "main.tex",
+            r#"
+\documentclass{article}
+\usepackage[parfill]{parskip}
+\onehalfspacing
+\raggedright
+% \doublespacing
+\setlength{\parskip}{8pt}
+\begin{document}
+Hello world.
+\input{sections/refs}
+\end{document}
+"#,
+        );
+
+        let info = prepare_staged_latex_project(&dir.path, Path::new("main.tex"))
+            .expect("prepare latex par rules");
+        assert_eq!(info.source_justify, Some(false));
+        assert_eq!(info.source_line_spacing_multiple, Some(1.5));
+        assert_eq!(info.source_first_line_indent_pt, Some(16.5));
+        assert_eq!(info.source_paragraph_spacing_pt, Some(8.0));
+        assert!(info.has_explicit_references_heading);
+
+        // Verify parskip default (0 indent, 6pt spacing) and \linespread
+        let dir2 = TestStagingDir::new("latex-parskip-linespread");
+        dir2.write(
+            "main.tex",
+            r#"
+\documentclass{article}
+\usepackage{parskip}
+\linespread{1.25}
+\begin{document}
+\begin{table}\raggedright\end{table}
+\section{Introduction}
+Body.
+\end{document}
+"#,
+        );
+        let info2 = prepare_staged_latex_project(&dir2.path, Path::new("main.tex"))
+            .expect("prepare latex parskip");
+        assert_eq!(info2.source_justify, None);
+        assert_eq!(info2.source_line_spacing_multiple, Some(1.5));
+        assert_eq!(info2.source_first_line_indent_pt, Some(0.0));
+        assert_eq!(info2.source_paragraph_spacing_pt, Some(6.0));
+        assert!(!info2.has_explicit_references_heading);
+    }
+
+    #[test]
+    fn extracts_typst_par_rules_and_references_heading() {
+        let dir = TestStagingDir::new("typst-par-rules");
+        dir.write(
+            "sections/bib.typ",
+            r#"
+= Bibliografía <refs>
+"#,
+        );
+        dir.write(
+            "main.typ",
+            r#"
+#set par(justify: true, first-line-indent: 1.5em, spacing: 10pt, leading: 0.5em)
+// #set par(justify: false)
+= Intro
+Hello.
+#include "sections/bib.typ"
+"#,
+        );
+
+        let info = prepare_staged_typst_project(&dir.path, Path::new("main.typ"))
+            .expect("prepare typst par rules");
+        assert_eq!(info.source_justify, Some(true));
+        assert_eq!(info.source_first_line_indent_pt, Some(16.5));
+        assert_eq!(info.source_paragraph_spacing_pt, Some(10.0));
+        // leading = 0.5em = 5.5pt -> (5.5 + 11.0) / 11.0 = 1.5
+        assert_eq!(info.source_line_spacing_multiple, Some(1.5));
+        assert!(info.has_explicit_references_heading);
+    }
+
+    #[test]
+    fn extract_typst_accent_color_skips_grayscale_and_comments() {
+        let src = r##"
+// rgb("#ff0000")
+#set text(fill: rgb("#0f172a"))
+#let border = rgb("#cbd5e1")
+#let brand = rgb( "#2563eb" )
+#let secondary = rgb('#dc2626')
+"##;
+        assert_eq!(extract_typst_accent_color(src).as_deref(), Some("2563EB"));
+
+        let single_quoted = r##"#let accent = rgb('#16a34a')"##;
+        assert_eq!(
+            extract_typst_accent_color(single_quoted).as_deref(),
+            Some("16A34A")
+        );
+
+        let grayscale_only = r##"#let a = rgb("#111111") #let b = rgb("#e2e8f0")"##;
+        assert_eq!(extract_typst_accent_color(grayscale_only), None);
+    }
+
+    #[test]
+    fn prepare_staged_typst_project_writes_lua_filter_and_extracts_accent_color() {
+        let dir = TestStagingDir::new("typst-filter-accent");
+        dir.write(
+            "main.typ",
+            r##"
+#let border = rgb("#cbd5e1")
+#let ink = rgb("#0f172a")
+#let accent = rgb("#2563eb")
+#align(center)[
+  *Documento de Prueba* \
+  Subtítulo \
+  Autor
+]
+"##,
+        );
+
+        let info = prepare_staged_typst_project(&dir.path, Path::new("main.typ"))
+            .expect("prepare typst");
+        assert_eq!(info.accent_color.as_deref(), Some("2563EB"));
+        let expected_filter = dir.path.join(TYPST_LUA_FILTER_FILENAME);
+        assert_eq!(info.lua_filter_path.as_ref(), Some(&expected_filter));
+        let lua_contents = std::fs::read_to_string(&expected_filter).expect("read typst lua");
+        assert!(lua_contents.contains("TypstCalloutAccent"));
+        assert!(lua_contents.contains("CenteredBlock"));
+        assert!(lua_contents.contains("RightAlignedBlock"));
     }
 }

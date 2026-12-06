@@ -55,7 +55,8 @@
     "noPdf": "No compiled PDF available to export",
     "pdfExportFailed": "Failed to export PDF",
     "zipExportFailed": "Failed to export ZIP archive",
-    "docxExportFailed": "Failed to export Word document"
+    "docxExportFailed": "Failed to export Word document",
+    "noPdfForDocx": "Compile the document first before exporting to Word (.docx)."
   },
   "resources": {
     "operationFailed": "The resource operation failed.",

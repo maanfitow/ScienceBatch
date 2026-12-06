@@ -25,7 +25,7 @@ import { useWorkspaceAutomation } from './hooks/useWorkspaceAutomation';
 import { useTheme } from './themes/ThemeContext';
 import { useSettings } from './settings/SettingsContext';
 import { matchesKeymapEvent, toHotkeySpec } from './settings/keymaps';
-import { ViewMode, type CompileResponse } from './types';
+import { ViewMode } from './types';
 import {
   DEFAULT_UI_ZOOM_PERCENT,
   UI_ZOOM_STEP,
@@ -1038,35 +1038,6 @@ export const App: React.FC = () => {
   const handleCompileCurrent = () => { void compileLiveWorkspace(); };
 
   const handleExportDocx = useCallback(() => {
-    const compileForReference = async (): Promise<Uint8Array | null> => {
-      const current = projectRef.current;
-      const snapshot = captureProjectSnapshot(current);
-      if (!Object.keys(snapshot.overlays).length) {
-        return null;
-      }
-      const jobId = `docx-ref-${globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(16).slice(2)}`}`;
-      const response = await invoke<CompileResponse>('compile_workspace_snapshot', {
-        request: {
-          jobId,
-          engine: snapshot.engine,
-          projectRoot: snapshot.projectRoot,
-          mainFile: snapshot.mainFile,
-          overlays: snapshot.overlays,
-          allowedRoots: snapshot.allowedRoots,
-          workspaceIdentity: snapshot.workspaceIdentity,
-          templateAssets: snapshot.templateAssets,
-          timeoutSeconds: 120,
-        },
-      });
-      if (!isWorkspaceSnapshotCurrent(snapshot.fingerprint)) {
-        return null;
-      }
-      if (response?.success && response.pdf_bytes?.length > 0) {
-        return new Uint8Array(response.pdf_bytes);
-      }
-      return null;
-    };
-
     void exportService.exportDocx({
       projectRoot: project.projectRoot,
       projectName: project.projectName,
@@ -1076,12 +1047,11 @@ export const App: React.FC = () => {
       engine: project.engine,
       referenceDoc: pandoc.referenceDocPath,
       pdfBytes: compiler.pdfBytes,
-      compileForReference,
+      templateAssets: workspaceSnapshot?.templateAssets ?? project.templateAssets ?? null,
     });
   }, [
     compiler.pdfBytes,
     exportService,
-    isWorkspaceSnapshotCurrent,
     pandoc.referenceDocPath,
     project.activeFilePath,
     project.engine,
@@ -1089,8 +1059,10 @@ export const App: React.FC = () => {
     project.projectName,
     project.projectRoot,
     project.sourceCode,
+    project.templateAssets,
     workspaceSnapshot?.mainFile,
     workspaceSnapshot?.overlays,
+    workspaceSnapshot?.templateAssets,
   ]);
 
   const handleOpenWordExportSetup = useCallback(() => {

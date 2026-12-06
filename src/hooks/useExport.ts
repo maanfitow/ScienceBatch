@@ -129,8 +129,13 @@ export function useExport() {
     engine: EngineType;
     referenceDoc?: string | null;
     pdfBytes?: Uint8Array | null;
-    compileForReference?: () => Promise<Uint8Array | null>;
+    templateAssets?: 'starter-latex' | 'starter-typst' | null;
   }) => {
+    if (!options.pdfBytes || options.pdfBytes.length === 0) {
+      toast.error(i18n.t('errors:export.noPdfForDocx'));
+      return;
+    }
+
     try {
       const defaultName = `${options.projectName || 'document'}.docx`;
       const initialPath = await resolveDefaultExportPath(options.projectRoot, defaultName);
@@ -144,21 +149,7 @@ export function useExport() {
 
       toast.loading(i18n.t('editor:export.exportingDocx'), { id: 'export-docx' });
 
-      let effectivePdfBytes = options.pdfBytes && options.pdfBytes.length > 0 ? options.pdfBytes : null;
-      if (!effectivePdfBytes && options.compileForReference) {
-        try {
-          const compiled = await options.compileForReference();
-          if (compiled && compiled.length > 0) {
-            effectivePdfBytes = compiled;
-          }
-        } catch {
-          // Fall back gracefully to source-only DOCX export if on-demand compile fails.
-        }
-      }
-
-      const visualProfile = effectivePdfBytes
-        ? await extractPdfVisualProfile(effectivePdfBytes).catch(() => null)
-        : null;
+      const visualProfile = await extractPdfVisualProfile(options.pdfBytes).catch(() => null);
 
       const result = await invoke<DocxExportResult>('export_project_to_docx', {
         request: {
@@ -169,6 +160,7 @@ export function useExport() {
           sourceContent: options.sourceCode,
           overlays: options.overlays,
           referenceDoc: options.referenceDoc || null,
+          templateAssets: options.templateAssets ?? null,
           visualProfile,
         },
       });

@@ -289,6 +289,44 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                 </div>
               </button>
 
+              {pandoc?.status?.available && onExportDocx && (
+                <div className="export-docx-menu-item-wrap">
+                  <div id="toolbar-docx-beta-hint" className="export-docx-hint-popover" role="tooltip">
+                    <div className="export-docx-hint-header">
+                      <span className="export-beta-badge">{t('menu:file.exportDocxBadge')}</span>
+                      <strong>{t('menu:file.exportDocxComparisonTitle')}</strong>
+                    </div>
+                    <p className="export-docx-hint-body">{t('menu:file.exportDocxComparisonBody')}</p>
+                    {!hasPdf && (
+                      <p className="export-docx-hint-req">{t('menu:toolbar.downloadDocxTooltipDisabled')}</p>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    className={`toolbar-dropdown-item ${!hasPdf ? 'item-disabled' : ''}`}
+                    disabled={!hasPdf}
+                    aria-describedby="toolbar-docx-beta-hint"
+                    onClick={() => {
+                      if (hasPdf) {
+                        onExportDocx();
+                        setIsExportOpen(false);
+                      }
+                    }}
+                  >
+                    <div className="toolbar-item-left">
+                      <FileOutput size={15} className="icon-docx shrink-0" />
+                      <div className="toolbar-item-text">
+                        <span className="toolbar-item-title-row">
+                          <span className="toolbar-item-title">{t('menu:toolbar.downloadDocxTitle')}</span>
+                          <span className="export-beta-badge">{t('menu:file.exportDocxBadge')}</span>
+                        </span>
+                        <span className="toolbar-item-desc">{t('menu:toolbar.downloadDocxDesc')}</span>
+                      </div>
+                    </div>
+                  </button>
+                </div>
+              )}
+
               <button
                 className="toolbar-dropdown-item"
                 onClick={() => {
@@ -305,26 +343,6 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                   </div>
                 </div>
               </button>
-
-              {pandoc?.status?.available && onExportDocx && (
-                <button
-                  type="button"
-                  className="toolbar-dropdown-item"
-                  onClick={() => {
-                    onExportDocx();
-                    setIsExportOpen(false);
-                  }}
-                  title={t('menu:toolbar.downloadDocxTooltip')}
-                >
-                  <div className="toolbar-item-left">
-                    <FileOutput size={15} className="icon-docx shrink-0" />
-                    <div className="toolbar-item-text">
-                      <span className="toolbar-item-title">{t('menu:toolbar.downloadDocxTitle')}</span>
-                      <span className="toolbar-item-desc">{t('menu:toolbar.downloadDocxDesc')}</span>
-                    </div>
-                  </div>
-                </button>
-              )}
 
               {pandoc && !pandoc.status?.available && (
                 <>

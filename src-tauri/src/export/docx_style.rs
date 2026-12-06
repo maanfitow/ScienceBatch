@@ -51,7 +51,13 @@ const BOOKTABS_TABLE_STYLE: &str = r#"<w:style w:type="table" w:default="1" w:st
     <w:name w:val="Table" />
     <w:basedOn w:val="TableNormal" />
     <w:qFormat />
+    <w:rPr>
+      <w:sz w:val="19" />
+      <w:szCs w:val="19" />
+    </w:rPr>
     <w:tblPr>
+      <w:tblW w:w="5000" w:type="pct" />
+      <w:jc w:val="center" />
       <w:tblInd w:w="0" w:type="dxa" />
       <w:tblBorders>
         <w:top w:val="single" w:sz="8" w:space="0" w:color="374151" />
@@ -61,13 +67,17 @@ const BOOKTABS_TABLE_STYLE: &str = r#"<w:style w:type="table" w:default="1" w:st
         <w:insideH w:val="none" w:sz="0" w:space="0" w:color="auto" />
         <w:insideV w:val="none" w:sz="0" w:space="0" w:color="auto" />
       </w:tblBorders>
+      <w:tblLayout w:type="autofit" />
       <w:tblCellMar>
-        <w:top w:w="60" w:type="dxa" />
-        <w:left w:w="100" w:type="dxa" />
-        <w:bottom w:w="60" w:type="dxa" />
-        <w:right w:w="100" w:type="dxa" />
+        <w:top w:w="50" w:type="dxa" />
+        <w:left w:w="80" w:type="dxa" />
+        <w:bottom w:w="50" w:type="dxa" />
+        <w:right w:w="80" w:type="dxa" />
       </w:tblCellMar>
     </w:tblPr>
+    <w:tcPr>
+      <w:vAlign w:val="center" />
+    </w:tcPr>
     <w:tblStylePr w:type="firstRow">
       <w:pPr>
         <w:spacing w:before="20" w:after="20" />
@@ -79,7 +89,7 @@ const BOOKTABS_TABLE_STYLE: &str = r#"<w:style w:type="table" w:default="1" w:st
         <w:tcBorders>
           <w:bottom w:val="single" w:sz="6" w:space="0" w:color="374151" />
         </w:tcBorders>
-        <w:vAlign w:val="bottom" />
+        <w:vAlign w:val="center" />
       </w:tcPr>
     </w:tblStylePr>
   </w:style>"#;
@@ -124,6 +134,12 @@ pub struct PdfVisualProfile {
     pub is_justified_body: bool,
     pub column_count: u8,
     pub header_image_rect_pt: Option<PdfImageRectPt>,
+    #[serde(default)]
+    pub line_spacing_multiple: Option<f64>,
+    #[serde(default)]
+    pub first_line_indent_pt: Option<f64>,
+    #[serde(default)]
+    pub paragraph_spacing_pt: Option<f64>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -136,6 +152,10 @@ pub struct DocxStyleConfig<'a> {
     pub source_heading_font: Option<&'a str>,
     pub source_heading_is_sans: Option<bool>,
     pub header_contact_line_count: usize,
+    pub source_justify: Option<bool>,
+    pub source_line_spacing_multiple: Option<f64>,
+    pub source_first_line_indent_pt: Option<f64>,
+    pub source_paragraph_spacing_pt: Option<f64>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -701,14 +721,18 @@ fn pt_to_half_points_clamped(pt: f64, min: u32, max: u32, default: u32) -> u32 {
     (pt * 2.0).round().clamp(min as f64, max as f64) as u32
 }
 
-fn compute_page_geometry(config: &DocxStyleConfig<'_>) -> PageGeometryTwips {
-    let two_columns = !config.is_curve
-        && config
-            .visual_profile
-            .map(|v| v.column_count == 2)
-            .unwrap_or(false);
+/// Computes the usable body content width in twips from an optional PDF visual profile,
+/// clamped to at least 4320 twips (3 inches).
+pub fn compute_content_width_twips(visual_profile: Option<&PdfVisualProfile>) -> u32 {
+    let geometry = resolve_page_geometry(visual_profile);
+    geometry
+        .width
+        .saturating_sub(geometry.margin_left.saturating_add(geometry.margin_right))
+        .max(4320)
+}
 
-    if let Some(vp) = config.visual_profile {
+fn resolve_page_geometry(visual_profile: Option<&PdfVisualProfile>) -> PageGeometryTwips {
+    if let Some(vp) = visual_profile {
         if vp.page_width_pt > 100.0
             && vp.page_height_pt > 100.0
             && vp.page_width_pt.is_finite()
@@ -751,7 +775,7 @@ fn compute_page_geometry(config: &DocxStyleConfig<'_>) -> PageGeometryTwips {
                     2160,
                     DEFAULT_MARGIN_LEFT_TWIPS,
                 ),
-                two_columns,
+                two_columns: false,
             };
         }
     }
@@ -763,8 +787,18 @@ fn compute_page_geometry(config: &DocxStyleConfig<'_>) -> PageGeometryTwips {
         margin_right: DEFAULT_MARGIN_RIGHT_TWIPS,
         margin_bottom: DEFAULT_MARGIN_BOTTOM_TWIPS,
         margin_left: DEFAULT_MARGIN_LEFT_TWIPS,
-        two_columns,
+        two_columns: false,
     }
+}
+
+fn compute_page_geometry(config: &DocxStyleConfig<'_>) -> PageGeometryTwips {
+    let mut geometry = resolve_page_geometry(config.visual_profile);
+    geometry.two_columns = !config.is_curve
+        && config
+            .visual_profile
+            .map(|v| v.column_count == 2)
+            .unwrap_or(false);
+    geometry
 }
 
 fn compile_regex(pattern: &str) -> Result<Regex, String> {
@@ -872,13 +906,42 @@ fn patch_styles_xml(
         .unwrap_or(default_heading_sz)
         .to_string();
 
-    let title_sz = vp
+    let title_sz_val = vp
         .and_then(|v| v.title_font.as_ref())
         .map(|f| pt_to_half_points_clamped(f.size_pt, 28, 48, 35))
-        .unwrap_or(35)
-        .to_string();
+        .unwrap_or(35);
+    let title_sz = title_sz_val.to_string();
 
-    let justified_body = !config.is_curve && vp.map(|v| v.is_justified_body).unwrap_or(false);
+    let justified_body = !config.is_curve
+        && config
+            .source_justify
+            .or_else(|| vp.map(|v| v.is_justified_body))
+            .unwrap_or(false);
+
+    let line_twips = config
+        .source_line_spacing_multiple
+        .or_else(|| vp.and_then(|v| v.line_spacing_multiple))
+        .filter(|m| m.is_finite() && (0.9..=2.5).contains(m))
+        .map(|m| ((m * 240.0).round() as u32).clamp(240, 480))
+        .unwrap_or(252);
+
+    let after_twips = config
+        .source_paragraph_spacing_pt
+        .or_else(|| vp.and_then(|v| v.paragraph_spacing_pt))
+        .filter(|pt| pt.is_finite() && (0.0..=36.0).contains(pt))
+        .map(|pt| ((pt * 20.0).round() as u32).clamp(40, 280))
+        .unwrap_or(60);
+
+    let first_line_twips = if config.is_curve {
+        0
+    } else {
+        config
+            .source_first_line_indent_pt
+            .or_else(|| vp.and_then(|v| v.first_line_indent_pt))
+            .filter(|pt| pt.is_finite() && (0.0..=72.0).contains(pt))
+            .map(|pt| ((pt * 20.0).round() as u32).clamp(0, 720))
+            .unwrap_or(0)
+    };
 
     let mut updated = patch_doc_defaults_lang(styles_xml, &escaped_lang)?;
 
@@ -891,12 +954,29 @@ fn patch_styles_xml(
     })?;
 
     updated = patch_style_block(&updated, "Normal", |block| {
-        patch_normal_style(block, &body_font, &body_sz, &escaped_lang, justified_body)
+        patch_normal_style(
+            block,
+            &body_font,
+            &body_sz,
+            &escaped_lang,
+            justified_body,
+            after_twips,
+            line_twips,
+        )
     })?;
 
     if justified_body {
         updated = patch_style_block(&updated, "BodyText", patch_justified_ppr)?;
         updated = patch_style_block(&updated, "FirstParagraph", patch_justified_ppr)?;
+    }
+
+    if first_line_twips >= 120 {
+        updated = patch_style_block(&updated, "BodyText", |block| {
+            patch_ppr_first_line_indent(block, first_line_twips)
+        })?;
+        updated = patch_style_block(&updated, "FirstParagraph", |block| {
+            patch_ppr_first_line_indent(block, 0)
+        })?;
     }
 
     updated = patch_style_block(&updated, "Compact", patch_compact_style)?;
@@ -923,7 +1003,14 @@ fn patch_styles_xml(
         updated = upsert_custom_style(&updated, "CVHeaderClear", &clear_xml)?;
     }
 
-    for (style_id, style_xml) in build_general_academic_styles(&heading_font, accent_hex, config.is_curve) {
+    for (style_id, style_xml) in build_general_academic_styles(
+        &heading_font,
+        &title_font,
+        title_sz_val,
+        &body_font,
+        accent_hex,
+        config.is_curve,
+    ) {
         updated = upsert_custom_style(&updated, style_id, &style_xml)?;
     }
 
@@ -1204,11 +1291,15 @@ fn build_cv_header_clear_style(clearance_twips: u32) -> String {
 
 fn build_general_academic_styles(
     heading_font: &str,
+    title_font: &str,
+    title_sz: u32,
+    body_font: &str,
     accent_hex: &str,
     is_curve: bool,
 ) -> Vec<(&'static str, String)> {
+    let effective_title_sz = title_sz.max(32);
     let hyperlink_underline = if is_curve { "none" } else { "single" };
-    vec![
+    let mut styles = vec![
         (
             "AbstractTitle",
             format!(
@@ -1279,7 +1370,221 @@ fn build_general_academic_styles(
   </w:style>"#
             ),
         ),
-    ]
+    ];
+
+    if !is_curve {
+        styles.extend([
+            (
+                "Figure",
+                r#"  <w:style w:type="paragraph" w:customStyle="1" w:styleId="Figure">
+    <w:name w:val="Figure" />
+    <w:basedOn w:val="Normal" />
+    <w:qFormat />
+    <w:pPr>
+      <w:keepNext />
+      <w:spacing w:before="140" w:after="60" />
+      <w:jc w:val="center" />
+    </w:pPr>
+  </w:style>"#
+                    .to_string(),
+            ),
+            (
+                "CaptionedFigure",
+                r#"  <w:style w:type="paragraph" w:customStyle="1" w:styleId="CaptionedFigure">
+    <w:name w:val="CaptionedFigure" />
+    <w:basedOn w:val="Figure" />
+    <w:qFormat />
+    <w:pPr>
+      <w:keepNext />
+      <w:spacing w:before="140" w:after="60" />
+      <w:jc w:val="center" />
+    </w:pPr>
+  </w:style>"#
+                    .to_string(),
+            ),
+            (
+                "Caption",
+                r#"  <w:style w:type="paragraph" w:customStyle="1" w:styleId="Caption">
+    <w:name w:val="Caption" />
+    <w:basedOn w:val="Normal" />
+    <w:qFormat />
+    <w:pPr>
+      <w:spacing w:before="40" w:after="140" />
+      <w:jc w:val="center" />
+    </w:pPr>
+    <w:rPr>
+      <w:i />
+      <w:color w:val="374151" />
+      <w:sz w:val="19" />
+      <w:szCs w:val="19" />
+    </w:rPr>
+  </w:style>"#
+                    .to_string(),
+            ),
+            (
+                "ImageCaption",
+                r#"  <w:style w:type="paragraph" w:customStyle="1" w:styleId="ImageCaption">
+    <w:name w:val="ImageCaption" />
+    <w:basedOn w:val="Caption" />
+    <w:qFormat />
+    <w:pPr>
+      <w:spacing w:before="40" w:after="160" />
+      <w:jc w:val="center" />
+    </w:pPr>
+  </w:style>"#
+                    .to_string(),
+            ),
+            (
+                "TableCaption",
+                r#"  <w:style w:type="paragraph" w:customStyle="1" w:styleId="TableCaption">
+    <w:name w:val="TableCaption" />
+    <w:basedOn w:val="Caption" />
+    <w:qFormat />
+    <w:pPr>
+      <w:keepNext />
+      <w:spacing w:before="140" w:after="60" />
+      <w:jc w:val="center" />
+    </w:pPr>
+  </w:style>"#
+                    .to_string(),
+            ),
+            (
+                "Title",
+                format!(
+                    r#"  <w:style w:type="paragraph" w:customStyle="1" w:styleId="Title">
+    <w:name w:val="Title" />
+    <w:basedOn w:val="Normal" />
+    <w:qFormat />
+    <w:pPr>
+      <w:keepNext />
+      <w:spacing w:before="120" w:after="80" />
+      <w:jc w:val="center" />
+    </w:pPr>
+    <w:rPr>
+      <w:rFonts w:ascii="{title_font}" w:hAnsi="{title_font}" w:cs="{title_font}" />
+      <w:b />
+      <w:color w:val="0F172A" />
+      <w:sz w:val="{effective_title_sz}" />
+      <w:szCs w:val="{effective_title_sz}" />
+    </w:rPr>
+  </w:style>"#
+                ),
+            ),
+            (
+                "Subtitle",
+                format!(
+                    r#"  <w:style w:type="paragraph" w:customStyle="1" w:styleId="Subtitle">
+    <w:name w:val="Subtitle" />
+    <w:basedOn w:val="Normal" />
+    <w:qFormat />
+    <w:pPr>
+      <w:keepNext />
+      <w:spacing w:before="0" w:after="60" />
+      <w:jc w:val="center" />
+    </w:pPr>
+    <w:rPr>
+      <w:rFonts w:ascii="{body_font}" w:hAnsi="{body_font}" w:cs="{body_font}" />
+      <w:color w:val="{accent_hex}" />
+      <w:sz w:val="24" />
+      <w:szCs w:val="24" />
+    </w:rPr>
+  </w:style>"#
+                ),
+            ),
+            (
+                "Author",
+                format!(
+                    r#"  <w:style w:type="paragraph" w:customStyle="1" w:styleId="Author">
+    <w:name w:val="Author" />
+    <w:basedOn w:val="Normal" />
+    <w:qFormat />
+    <w:pPr>
+      <w:spacing w:before="0" w:after="200" />
+      <w:jc w:val="center" />
+    </w:pPr>
+    <w:rPr>
+      <w:rFonts w:ascii="{body_font}" w:hAnsi="{body_font}" w:cs="{body_font}" />
+      <w:i />
+      <w:color w:val="475569" />
+      <w:sz w:val="21" />
+      <w:szCs w:val="21" />
+    </w:rPr>
+  </w:style>"#
+                ),
+            ),
+            (
+                "CenteredBlock",
+                r#"  <w:style w:type="paragraph" w:customStyle="1" w:styleId="CenteredBlock">
+    <w:name w:val="CenteredBlock" />
+    <w:basedOn w:val="Normal" />
+    <w:qFormat />
+    <w:pPr>
+      <w:spacing w:before="80" w:after="80" />
+      <w:jc w:val="center" />
+    </w:pPr>
+  </w:style>"#
+                    .to_string(),
+            ),
+            (
+                "RightAlignedBlock",
+                r#"  <w:style w:type="paragraph" w:customStyle="1" w:styleId="RightAlignedBlock">
+    <w:name w:val="RightAlignedBlock" />
+    <w:basedOn w:val="Normal" />
+    <w:qFormat />
+    <w:pPr>
+      <w:spacing w:before="80" w:after="80" />
+      <w:jc w:val="right" />
+    </w:pPr>
+  </w:style>"#
+                    .to_string(),
+            ),
+            (
+                "TypstCallout",
+                r#"  <w:style w:type="paragraph" w:customStyle="1" w:styleId="TypstCallout">
+    <w:name w:val="TypstCallout" />
+    <w:basedOn w:val="Normal" />
+    <w:qFormat />
+    <w:pPr>
+      <w:pBdr>
+        <w:top w:val="single" w:sz="6" w:space="6" w:color="CBD5E1" />
+        <w:left w:val="single" w:sz="6" w:space="6" w:color="CBD5E1" />
+        <w:bottom w:val="single" w:sz="6" w:space="6" w:color="CBD5E1" />
+        <w:right w:val="single" w:sz="6" w:space="6" w:color="CBD5E1" />
+      </w:pBdr>
+      <w:shd w:val="clear" w:color="auto" w:fill="F8FAFC" />
+      <w:spacing w:before="120" w:after="120" />
+      <w:ind w:left="180" w:right="180" />
+      <w:contextualSpacing />
+    </w:pPr>
+  </w:style>"#
+                    .to_string(),
+            ),
+            (
+                "TypstCalloutAccent",
+                format!(
+                    r#"  <w:style w:type="paragraph" w:customStyle="1" w:styleId="TypstCalloutAccent">
+    <w:name w:val="TypstCalloutAccent" />
+    <w:basedOn w:val="Normal" />
+    <w:qFormat />
+    <w:pPr>
+      <w:pBdr>
+        <w:top w:val="single" w:sz="4" w:space="6" w:color="CBD5E1" />
+        <w:left w:val="single" w:sz="18" w:space="8" w:color="{accent_hex}" />
+        <w:bottom w:val="single" w:sz="4" w:space="6" w:color="CBD5E1" />
+        <w:right w:val="single" w:sz="4" w:space="6" w:color="CBD5E1" />
+      </w:pBdr>
+      <w:shd w:val="clear" w:color="auto" w:fill="EFF6FF" />
+      <w:spacing w:before="120" w:after="120" />
+      <w:ind w:left="180" w:right="180" />
+      <w:contextualSpacing />
+    </w:pPr>
+  </w:style>"#
+                ),
+            ),
+        ]);
+    }
+
+    styles
 }
 
 fn upsert_custom_style(styles_xml: &str, style_id: &str, style_xml: &str) -> Result<String, String> {
@@ -1397,11 +1702,13 @@ fn patch_normal_style(
     body_sz: &str,
     lang: &str,
     justified_body: bool,
+    after_twips: u32,
+    line_twips: u32,
 ) -> Result<String, String> {
-    let with_spacing = patch_ppr_spacing(
-        block,
-        r#"<w:spacing w:after="60" w:line="252" w:lineRule="auto" />"#,
-    )?;
+    let spacing_xml = format!(
+        r#"<w:spacing w:after="{after_twips}" w:line="{line_twips}" w:lineRule="auto" />"#
+    );
+    let with_spacing = patch_ppr_spacing(block, &spacing_xml)?;
     let with_ppr = if justified_body {
         patch_justified_ppr(&with_spacing)?
     } else {
@@ -1417,6 +1724,48 @@ fn patch_normal_style(
             lang: Some(lang),
         },
     )
+}
+
+fn patch_ppr_first_line_indent(style_block: &str, first_line_twips: u32) -> Result<String, String> {
+    let ppr_block_re = compile_regex(r"(?s)<w:pPr\b[^>]*>.*?</w:pPr>")?;
+    let ind_re = compile_regex(r"(?s)<w:ind\b[^>]*?(?:/>|>.*?</w:ind>)")?;
+    let ind_xml = format!(r#"<w:ind w:firstLine="{first_line_twips}" />"#);
+
+    if let Some(m) = ppr_block_re.find(style_block) {
+        let ppr = m.as_str();
+        let patched_ppr = if ind_re.is_match(ppr) {
+            ind_re.replace(ppr, NoExpand(&ind_xml)).into_owned()
+        } else {
+            let post_ind_re = compile_regex(
+                r"<w:(?:contextualSpacing|mirrorIndents|suppressOverlap|jc|textDirection|textAlignment|textboxTightWrap|outlineLvl|divId|cnfStyle|rPr|sectPr|pPrChange)\b",
+            )?;
+            if let Some(pos) = post_ind_re.find(ppr) {
+                let mut rebuilt = String::with_capacity(ppr.len() + ind_xml.len() + 8);
+                rebuilt.push_str(&ppr[..pos.start()]);
+                rebuilt.push_str(&ind_xml);
+                rebuilt.push_str("\n      ");
+                rebuilt.push_str(&ppr[pos.start()..]);
+                rebuilt
+            } else {
+                ppr.replacen("</w:pPr>", &format!("\n      {ind_xml}\n    </w:pPr>"), 1)
+            }
+        };
+        let mut out = String::with_capacity(style_block.len() + ind_xml.len() + 8);
+        out.push_str(&style_block[..m.start()]);
+        out.push_str(&patched_ppr);
+        out.push_str(&style_block[m.end()..]);
+        return Ok(out);
+    }
+
+    let ppr_self_re = compile_regex(r"<w:pPr\b[^>]*/>")?;
+    let fresh_ppr = format!("<w:pPr>\n      {ind_xml}\n    </w:pPr>");
+    if ppr_self_re.is_match(style_block) {
+        return Ok(ppr_self_re
+            .replace(style_block, NoExpand(&fresh_ppr))
+            .into_owned());
+    }
+
+    insert_ppr_before_rpr_or_end(style_block, &fresh_ppr)
 }
 
 fn patch_compact_style(block: &str) -> Result<String, String> {
@@ -1915,6 +2264,7 @@ mod tests {
             is_justified_body: true,
             column_count: 2,
             header_image_rect_pt: None,
+            ..Default::default()
         };
 
         let raw = build_synthetic_reference_docx(doc_with_existing_pg, sample_styles_xml());
@@ -1961,6 +2311,15 @@ mod tests {
             assert!(body_text.contains(r#"<w:jc w:val="both" />"#));
 
             let table = extract_style_block(&styles_xml, "Table");
+            assert!(table.contains(r#"<w:tblW w:w="5000" w:type="pct" />"#));
+            assert!(table.contains(r#"<w:jc w:val="center" />"#));
+            assert!(table.contains(r#"<w:tblLayout w:type="autofit" />"#));
+            assert!(table.contains(r#"<w:top w:w="50" w:type="dxa" />"#));
+            assert!(table.contains(r#"<w:left w:w="80" w:type="dxa" />"#));
+            assert!(table.contains(r#"<w:sz w:val="19" />"#));
+            assert!(table.contains(r#"<w:szCs w:val="19" />"#));
+            assert!(table.contains(r#"<w:vAlign w:val="center" />"#));
+            assert!(!table.contains(r#"<w:vAlign w:val="bottom" />"#));
             assert!(table.contains(r#"<w:top w:val="single" w:sz="8" w:space="0" w:color="374151" />"#));
             assert!(
                 table.contains(r#"<w:bottom w:val="single" w:sz="8" w:space="0" w:color="374151" />"#)
@@ -2044,6 +2403,7 @@ mod tests {
             is_justified_body: true,
             column_count: 2,
             header_image_rect_pt: None,
+            ..Default::default()
         };
         let raw = build_synthetic_reference_docx(sample_document_xml(), minimal_styles);
         let config = DocxStyleConfig {
@@ -2304,7 +2664,63 @@ mod tests {
         assert!(article_hyperlink.contains(r#"<w:color w:val="1D4ED8" />"#));
         assert!(article_hyperlink.contains(r#"<w:u w:val="single" />"#));
 
-        // Curve CV mode (is_curve): Hyperlink removes underline
+        for style_id in [
+            "Figure",
+            "CaptionedFigure",
+            "Caption",
+            "ImageCaption",
+            "TableCaption",
+        ] {
+            let block = extract_style_block(&article_xml, style_id);
+            assert!(
+                block.contains(r#"<w:jc w:val="center" />"#),
+                "{style_id} must center align"
+            );
+        }
+        let caption = extract_style_block(&article_xml, "Caption");
+        assert!(caption.contains("<w:i />"));
+        assert!(caption.contains(r#"<w:sz w:val="19" />"#));
+
+        for style_id in [
+            "Title",
+            "Subtitle",
+            "Author",
+            "CenteredBlock",
+        ] {
+            let block = extract_style_block(&article_xml, style_id);
+            assert!(
+                block.contains(r#"<w:jc w:val="center" />"#),
+                "{style_id} must center align"
+            );
+        }
+
+        let title_block = extract_style_block(&article_xml, "Title");
+        assert!(title_block.contains(r#"<w:sz w:val="35" />"#));
+        assert!(title_block.contains(r#"<w:b />"#));
+
+        let subtitle_block = extract_style_block(&article_xml, "Subtitle");
+        assert!(subtitle_block.contains(r#"<w:color w:val="1D4ED8" />"#));
+        assert!(subtitle_block.contains(r#"<w:sz w:val="24" />"#));
+
+        let author_block = extract_style_block(&article_xml, "Author");
+        assert!(author_block.contains("<w:i />"));
+        assert!(author_block.contains(r#"<w:color w:val="475569" />"#));
+
+        let right_block = extract_style_block(&article_xml, "RightAlignedBlock");
+        assert!(right_block.contains(r#"<w:jc w:val="right" />"#));
+
+        let callout = extract_style_block(&article_xml, "TypstCallout");
+        assert!(callout.contains(r#"w:color="CBD5E1""#));
+        assert!(callout.contains(r#"w:fill="F8FAFC""#));
+        assert!(callout.contains(r#"<w:contextualSpacing />"#));
+
+        let callout_accent = extract_style_block(&article_xml, "TypstCalloutAccent");
+        assert!(callout_accent.contains(r#"w:sz="18""#));
+        assert!(callout_accent.contains(r#"w:color="1D4ED8""#));
+        assert!(callout_accent.contains(r#"w:fill="EFF6FF""#));
+        assert!(callout_accent.contains(r#"<w:contextualSpacing />"#));
+
+        // Curve CV mode (is_curve): Hyperlink removes underline and figure/typst styles are omitted
         let curve_cfg = DocxStyleConfig {
             accent_hex: Some("0a66c2"),
             is_curve: true,
@@ -2317,5 +2733,124 @@ mod tests {
         let curve_hyperlink = extract_style_block(&curve_xml, "Hyperlink");
         assert!(curve_hyperlink.contains(r#"<w:color w:val="0A66C2" />"#));
         assert!(curve_hyperlink.contains(r#"<w:u w:val="none" />"#));
+        assert!(!curve_xml.contains(r#"w:styleId="Figure""#));
+        assert!(!curve_xml.contains(r#"w:styleId="CaptionedFigure""#));
+        assert!(!curve_xml.contains(r#"w:styleId="ImageCaption""#));
+        assert!(!curve_xml.contains(r#"w:styleId="TableCaption""#));
+        assert!(!curve_xml.contains(r#"w:styleId="TypstCallout""#));
+        assert!(!curve_xml.contains(r#"w:styleId="TypstCalloutAccent""#));
+        assert!(!curve_xml.contains(r#"w:styleId="CenteredBlock""#));
+        assert!(!curve_xml.contains(r#"w:styleId="RightAlignedBlock""#));
+    }
+
+    #[test]
+    fn compute_content_width_twips_uses_visual_profile_and_clamps_floor() {
+        // Default A4: 11906 - (1152 + 1152) = 9602
+        assert_eq!(compute_content_width_twips(None), 9602);
+
+        let letter = PdfVisualProfile {
+            page_width_pt: 612.0,
+            page_height_pt: 792.0,
+            margins_pt: PdfMarginsPt {
+                top: 72.0,
+                right: 72.0,
+                bottom: 72.0,
+                left: 72.0,
+            },
+            ..Default::default()
+        };
+        // 612*20 - (72*20 + 72*20) = 12240 - 2880 = 9360
+        assert_eq!(compute_content_width_twips(Some(&letter)), 9360);
+
+        let narrow = PdfVisualProfile {
+            page_width_pt: 250.0,
+            page_height_pt: 400.0,
+            margins_pt: PdfMarginsPt {
+                top: 36.0,
+                right: 108.0,
+                bottom: 36.0,
+                left: 108.0,
+            },
+            ..Default::default()
+        };
+        // 5000 - (2160 + 2160) = 680 -> clamped to 4320
+        assert_eq!(compute_content_width_twips(Some(&narrow)), 4320);
+    }
+
+    #[test]
+    fn patch_reference_docx_applies_paragraph_spacing_leading_and_indent_rules() {
+        let raw = build_synthetic_reference_docx(sample_document_xml(), sample_styles_xml());
+        let vp = PdfVisualProfile {
+            is_justified_body: true,
+            line_spacing_multiple: Some(1.5),
+            first_line_indent_pt: Some(12.0),
+            paragraph_spacing_pt: Some(10.0),
+            ..Default::default()
+        };
+
+        // Source overrides win over visual profile
+        let cfg_source_override = DocxStyleConfig {
+            is_curve: false,
+            detected_language: "en-US",
+            visual_profile: Some(&vp),
+            source_justify: Some(false),
+            source_line_spacing_multiple: Some(2.0),
+            source_first_line_indent_pt: Some(18.0),
+            source_paragraph_spacing_pt: Some(6.0),
+            ..Default::default()
+        };
+        let patched =
+            patch_reference_docx_bytes(&raw, &cfg_source_override).expect("patch source rules");
+        let styles_xml = read_zip_entry_string(&patched, "word/styles.xml");
+
+        let normal = extract_style_block(&styles_xml, "Normal");
+        assert!(normal.contains(r#"<w:spacing w:after="120" w:line="480" w:lineRule="auto" />"#));
+        assert!(!normal.contains(r#"<w:jc w:val="both" />"#));
+
+        let body_text = extract_style_block(&styles_xml, "BodyText");
+        assert!(body_text.contains(r#"<w:ind w:firstLine="360" />"#));
+        assert!(!body_text.contains(r#"<w:jc w:val="both" />"#));
+
+        let first_para = extract_style_block(&styles_xml, "FirstParagraph");
+        assert!(first_para.contains(r#"<w:ind w:firstLine="0" />"#));
+
+        // Visual profile applies when source overrides are None, and <w:ind> precedes <w:jc>
+        let cfg_vp = DocxStyleConfig {
+            is_curve: false,
+            detected_language: "es-ES",
+            visual_profile: Some(&vp),
+            ..Default::default()
+        };
+        let patched_vp = patch_reference_docx_bytes(&raw, &cfg_vp).expect("patch vp rules");
+        let styles_vp = read_zip_entry_string(&patched_vp, "word/styles.xml");
+
+        let normal_vp = extract_style_block(&styles_vp, "Normal");
+        assert!(normal_vp.contains(r#"<w:spacing w:after="200" w:line="360" w:lineRule="auto" />"#));
+        assert!(normal_vp.contains(r#"<w:jc w:val="both" />"#));
+
+        let body_vp = extract_style_block(&styles_vp, "BodyText");
+        let ind_pos = body_vp.find(r#"<w:ind w:firstLine="240" />"#).expect("BodyText ind");
+        let jc_pos = body_vp.find(r#"<w:jc w:val="both" />"#).expect("BodyText jc");
+        assert!(ind_pos < jc_pos, "ECMA-376 CT_PPr requires ind before jc");
+
+        let first_vp = extract_style_block(&styles_vp, "FirstParagraph");
+        let fp_ind_pos = first_vp.find(r#"<w:ind w:firstLine="0" />"#).expect("FirstParagraph ind");
+        let fp_jc_pos = first_vp.find(r#"<w:jc w:val="both" />"#).expect("FirstParagraph jc");
+        assert!(fp_ind_pos < fp_jc_pos);
+
+        // Curve mode suppresses first-line indent and justification
+        let cfg_curve = DocxStyleConfig {
+            is_curve: true,
+            detected_language: "en-US",
+            visual_profile: Some(&vp),
+            source_justify: Some(true),
+            source_first_line_indent_pt: Some(18.0),
+            ..Default::default()
+        };
+        let patched_curve = patch_reference_docx_bytes(&raw, &cfg_curve).expect("patch curve");
+        let styles_curve = read_zip_entry_string(&patched_curve, "word/styles.xml");
+        let body_curve = extract_style_block(&styles_curve, "BodyText");
+        assert!(!body_curve.contains("<w:ind"));
+        assert!(!body_curve.contains(r#"<w:jc w:val="both" />"#));
     }
 }
