@@ -159,7 +159,7 @@ fn safe_path(path: &str) -> bool {
 }
 
 /// Validate the embedded archive against the resource catalog's canonical hashes.
-pub(crate) fn validate_catalog(
+pub fn validate_catalog(
     bundle_digest: &str,
     index_sha256: &str,
     catalog_resources: &BTreeMap<String, (u64, String)>,
@@ -178,11 +178,11 @@ pub(crate) fn validate_catalog(
     Ok(())
 }
 
-pub(crate) fn contains(path: &str) -> bool {
+pub fn contains(path: &str) -> bool {
     starter().is_ok_and(|pack| pack.resources.contains_key(path))
 }
 
-pub(crate) fn read(path: &str) -> Result<Option<Vec<u8>>, String> {
+pub fn read(path: &str) -> Result<Option<Vec<u8>>, String> {
     starter().map(|pack| pack.resources.get(path).cloned())
 }
 

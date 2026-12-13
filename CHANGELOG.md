@@ -4,6 +4,24 @@ All notable changes to ScienceBatch are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.0] - 2026-12-13
+
+### Added
+- **Decoupled `sciencebatch-core` Cargo workspace crate (`crates/sciencebatch-core`):**
+  - Converted the repository into a Cargo workspace (`Cargo.toml` at root with `crates/sciencebatch-core` and `src-tauri`) and extracted pure-Rust compiler (`typst`, `typst_sourcemap`, `synctex`, `embedded`, `starter`, `worker`), `diagnostics`, `fs`, and `types` modules into `sciencebatch-core`.
+  - Added explicit feature flags (`typst` as the pure-Rust mobile-safe default, `latex-tectonic` for desktop Tectonic assets/starter bundle, and `worker-subprocess`), pure in-memory `compile_typst_snapshot`, and an FFI/UniFFI-ready `ffi` façade (`core_capabilities`, `compile_project_snapshot`, `compile_project_snapshot_json`, `parse_latex_diagnostics`, `list_project_tree`, `export_project_zip`, `import_project_zip`).
+  - Centralized pure-core unit tests in `crates/sciencebatch-core/src/tests.rs` and deduplicated embedded `simpleicons` assets across `sciencebatch-core` and `src-tauri`.
+- **Single bilingual Windows NSIS installer with language selector:**
+  - Configured `English` and `Spanish` installer languages with `displayLanguageSelector: true` (`MUI_LANGDLL_ALWAYSSHOW`) and full custom NSIS language bundles (`src-tauri/nsis/languages/English.nsh` and `Spanish.nsh`).
+  - Localized the optional Pandoc 3.14 post-install prompt in `src-tauri/nsis/hooks.nsh` and guarded interactive language/Pandoc dialogs during silent (`/S`), passive (`/P`), and auto-update (`/UPDATE`) runs.
+- **Complete Windows & Linux installer/package icon coverage:**
+  - Regenerated `src-tauri/icons/icon.ico` with spec-compliant uncompressed 32-bit DIB BMP frames (`16`–`128px`) plus a `256px` PNG frame, and wired `installerIcon` and `uninstallerIcon` in `src-tauri/tauri.conf.json`.
+  - Added non-retina `src-tauri/icons/256x256.png` and included `64x64.png`, `256x256.png`, and `icon.png` (`512x512`) in `bundle.icon` for full Linux `hicolor` theme coverage across `.deb` and `.AppImage`.
+
+### Changed
+- **Streamlined NSIS in-place upgrade wizard:** Custom `src-tauri/nsis/installer.nsi` now defaults to updating existing ScienceBatch files in place while preserving user settings and projects when upgrading an existing NSIS installation, rather than prompting to uninstall the previous version first.
+- **Cleaner GitHub Releases:** Excluded standalone `.sig` signature files from published GitHub Release assets and `SHA256SUMS.txt` in `.github/workflows/release.yml` while keeping Ed25519 signatures embedded in `latest.json` for signed in-app auto-updates.
+
 ## [0.7.1] - 2026-12-13
 
 ### Added

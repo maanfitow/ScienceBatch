@@ -1,6 +1,6 @@
 [package]
 name = "sciencebatch"
-version = "0.7.1"
+version = "0.8.0"
 default-run = "sciencebatch"
 description = "High-performance local desktop LaTeX & Typst editor"
 authors = ["ScienceBatch Contributors"]
@@ -20,6 +20,7 @@ tauri-build = { version = "2", features = [] }
 serde_json = "1.0"
 
 [dependencies]
+sciencebatch-core = { path = "../crates/sciencebatch-core", features = ["typst", "latex-tectonic", "worker-subprocess"] }
 anyhow = "1"
 tauri = { version = "~2.12", features = [] }
 tauri-plugin-fs = "~2.5"
@@ -69,11 +70,6 @@ hayro = "0.7"
 [dev-dependencies]
 tempfile = "3"
 
-[patch.crates-io]
-tectonic = { path = "vendor/tectonic" }
-tectonic_bundles = { path = "vendor/tectonic_bundles" }
-tectonic_geturl = { path = "vendor/tectonic_geturl" }
-
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-updater = "~2.14"
 
@@ -81,19 +77,3 @@ tauri-plugin-updater = "~2.14"
 webkit2gtk = "2.0"
 gtk = "0.18"
 glib = "0.18"
-
-# Keep full file:line backtraces while cutting local crate debug artifact size and link time
-[profile.dev]
-debug = "line-tables-only"
-
-# Optimize external dependencies (Tectonic, Typst, ICU, HarfBuzz) in dev mode for fast PDF compilation
-# and strip heavy debug symbols to prevent multi-gigabyte target folder bloat
-[profile.dev.package."*"]
-opt-level = 3
-debug = false
-
-[profile.release]
-opt-level = 3
-lto = "thin"
-strip = true
-debug = false

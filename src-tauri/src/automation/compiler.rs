@@ -870,25 +870,7 @@ fn compile_latex(
             use super::resource_project::{
                 catalog_resource, starter_resource_bytes, verified_cached_bytes,
             };
-            let lower = name.rsplit('/').next().unwrap_or(name).to_ascii_lowercase();
-            let icon_bytes = match lower.as_str() {
-                "simpleicons.sty" => Some(
-                    include_bytes!("../../embedded_packages/simpleicons/simpleicons.sty")
-                        .as_slice(),
-                ),
-                "simpleiconsglyphs-xeluatex.tex" => Some(
-                    include_bytes!(
-                        "../../embedded_packages/simpleicons/simpleiconsglyphs-xeluatex.tex"
-                    )
-                    .as_slice(),
-                ),
-                "simpleicons.otf" | "simpleicons" => Some(
-                    include_bytes!("../../embedded_packages/simpleicons/SimpleIcons.otf")
-                        .as_slice(),
-                ),
-                _ => None,
-            };
-            if let Some(bytes) = icon_bytes {
+            if let Some(bytes) = crate::compiler::embedded::get_embedded_package_file(name) {
                 return OpenResult::Ok(InputHandle::new(
                     name,
                     Cursor::new(bytes.to_vec()),

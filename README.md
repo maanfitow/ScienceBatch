@@ -5,7 +5,7 @@
 # ScienceBatch
 ### High-Performance, Offline Desktop LaTeX & Typst Editor
 
-[![Version](https://img.shields.io/badge/Release-v0.7.0-0ea5e9?style=flat-square)](https://github.com/maanfitow/ScienceBatch/releases/latest)
+[![Version](https://img.shields.io/badge/Release-v0.8.0-0ea5e9?style=flat-square)](https://github.com/maanfitow/ScienceBatch/releases/latest)
 [![Tauri v2](https://img.shields.io/badge/Tauri-v2-blue?style=flat-square&logo=tauri)](https://tauri.app/)
 [![Rust](https://img.shields.io/badge/Rust-1.88+-orange?style=flat-square&logo=rust)](https://www.rust-lang.org/)
 [![React](https://img.shields.io/badge/React-18+-61DAFB?style=flat-square&logo=react)](https://react.dev/)
@@ -28,7 +28,7 @@ Prebuilt desktop installers and portable bundles are published on the [GitHub Re
   - **`.deb` installer:** Lightweight offline-clean system package; optional Pandoc 3.14 setup is available inside the app (*Project Resources → Export Tools*).
   - **`.AppImage` portable:** Self-contained portable binary with **Pandoc 3.14 bundled out of the box** for instant `.docx` export.
 - **Windows (x64):**
-  - **NSIS `.exe` installer:** Includes an optional post-install prompt to download and SHA-256-verify Pandoc 3.14 (skipped on silent `/S` installs).
+  - **NSIS `.exe` installer:** Single bilingual (English/Spanish) installer with a language selector, in-place upgrade support, and an optional localized post-install prompt to download and SHA-256-verify Pandoc 3.14 (skipped on silent `/S`, passive `/P`, and updater `/UPDATE` installs).
   - **WiX `.msi` installer:** Standard enterprise/system installer without bundled Pandoc bloat.
   - **Portable `.zip`:** Extract-and-run bundle containing `sciencebatch.exe`, `sciencebatch-cli.exe`, and **Pandoc 3.14** pre-bundled.
 - **macOS:** Not currently scheduled (no planned release date at this time).
@@ -91,8 +91,8 @@ flowchart TD
 ScienceBatch follows a `0.x.0` pre-`1.0.0` milestone plan (see [Product Roadmap](docs/ROADMAP.md) for full details):
 
 - **`v0.6.0` & `v0.6.1`:** Offline desktop baseline, local Git, EN/ES i18n, settings/keymaps, CLI/MCP/Skills, and PDF preview resource control.
-- **`v0.7.0` (Current):** Word (`.docx`) export via Pandoc 3.14, actionable export toasts, finalized branding, and left Activity Bar **Remote & Accounts** 1-click GitHub/GitLab OAuth.
-- **`v0.8.0`:** Decoupled `sciencebatch-core` Cargo workspace crate with FFI/UniFFI-ready contracts for a separate Android (Kotlin) repository.
+- **`v0.7.0` & `v0.7.1`:** Word (`.docx`) export via Pandoc 3.14, actionable export toasts, finalized branding, left Activity Bar **Remote & Accounts** 1-click GitHub/GitLab OAuth, signed auto-updates (`latest.json`), and `Ctrl+Enter` compile shortcut.
+- **`v0.8.0` (Current):** Decoupled `sciencebatch-core` Cargo workspace crate with mobile-safe pure-Rust `typst` default feature and FFI/UniFFI-ready contracts, bilingual Windows NSIS installer with language selector & in-place updates, complete Windows/Linux icon coverage, and `.sig`-free release assets.
 - **`v0.9.0`:** Embedded side-panel desktop terminal (`portable-pty` + `xterm.js`) for CLI coding agents + deeper MCP hub, and inline document comments/review annotations.
 - **`v0.10.0`:** Google Drive differential sync (`drive.file` scope) + `ProjectStorageBackend` sandbox abstraction.
 - **`v1.0.0`:** Full desktop suite (Linux & Windows) + stable `sciencebatch-core` ecosystem + full QA sign-off.

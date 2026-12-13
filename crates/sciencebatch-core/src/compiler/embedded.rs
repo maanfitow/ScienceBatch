@@ -1,16 +1,27 @@
+#[cfg(feature = "latex-tectonic")]
 use std::path::Path;
+#[cfg(feature = "latex-tectonic")]
 use tectonic_bundles::Bundle;
+#[cfg(feature = "latex-tectonic")]
 use tectonic_io_base::{
     digest::DigestData, InputHandle, InputOrigin, IoProvider, OpenResult, OutputHandle,
 };
+#[cfg(feature = "latex-tectonic")]
 use tectonic_status_base::StatusBackend;
 
-const SIMPLEICONS_STY: &[u8] =
+#[cfg(feature = "latex-tectonic")]
+pub const SIMPLEICONS_STY: &[u8] =
     include_bytes!("../../embedded_packages/simpleicons/simpleicons.sty");
-const SIMPLEICONS_GLYPHS: &[u8] =
+#[cfg(feature = "latex-tectonic")]
+pub const SIMPLEICONS_GLYPHS: &[u8] =
     include_bytes!("../../embedded_packages/simpleicons/simpleiconsglyphs-xeluatex.tex");
-const SIMPLEICONS_OTF: &[u8] =
+#[cfg(feature = "latex-tectonic")]
+pub const SIMPLEICONS_GLYPHS_STR: &str =
+    include_str!("../../embedded_packages/simpleicons/simpleiconsglyphs-xeluatex.tex");
+#[cfg(feature = "latex-tectonic")]
+pub const SIMPLEICONS_OTF: &[u8] =
     include_bytes!("../../embedded_packages/simpleicons/SimpleIcons.otf");
+
 pub const SAMPLE_PNG: &[u8] = include_bytes!("../../embedded_packages/assets/sample.png");
 pub const SAMPLE_GIF: &[u8] = include_bytes!("../../embedded_packages/assets/sample.gif");
 pub const SAMPLE_BIB: &[u8] = br#"@article{einstein1905,
@@ -25,6 +36,7 @@ pub const SAMPLE_BIB: &[u8] = br#"@article{einstein1905,
 }
 "#;
 
+#[cfg(feature = "latex-tectonic")]
 pub fn get_embedded_package_file(name: &str) -> Option<&'static [u8]> {
     let clean = Path::new(name)
         .file_name()
@@ -46,10 +58,12 @@ pub fn get_embedded_package_file(name: &str) -> Option<&'static [u8]> {
     }
 }
 
+#[cfg(feature = "latex-tectonic")]
 pub struct EmbeddedPackageBundle {
     pub inner: Box<dyn Bundle>,
 }
 
+#[cfg(feature = "latex-tectonic")]
 impl IoProvider for EmbeddedPackageBundle {
     fn output_open_name(&mut self, name: &str) -> OpenResult<OutputHandle> {
         self.inner.output_open_name(name)
@@ -121,6 +135,7 @@ impl IoProvider for EmbeddedPackageBundle {
     }
 }
 
+#[cfg(feature = "latex-tectonic")]
 impl Bundle for EmbeddedPackageBundle {
     fn get_digest(&mut self) -> tectonic_errors::Result<DigestData> {
         self.inner.get_digest()
@@ -135,7 +150,7 @@ impl Bundle for EmbeddedPackageBundle {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "latex-tectonic"))]
 mod tests {
     use super::get_embedded_package_file;
 

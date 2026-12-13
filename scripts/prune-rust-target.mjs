@@ -6,11 +6,11 @@ import { fileURLToPath } from 'node:url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const repoRoot = path.resolve(__dirname, '..');
-const targetDir = path.join(repoRoot, 'src-tauri', 'target');
+const targetDir = path.join(repoRoot, 'target');
 
 const HASHED_ARTIFACT_RE = /^(.+)-([0-9a-f]{16})(\.[^.]+)?$/;
 const HASHED_DIR_RE = /^(.+)-([0-9a-f]{16})$/;
-const WORKSPACE_STEM_RE = /^(lib)?sciencebatch(_lib|_cli)?$/;
+const WORKSPACE_STEM_RE = /^(lib)?sciencebatch(_core|_lib|_cli)?$/;
 const LEGACY_DEAD_FILES = ['libsciencebatch_lib.a', 'libsciencebatch_lib.so'];
 
 function parseArgs(argv) {

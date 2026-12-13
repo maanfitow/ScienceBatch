@@ -37,7 +37,7 @@ jobs:
       - name: Cache Rust build artifacts
         uses: Swatinem/rust-cache@v2
         with:
-          workspaces: src-tauri
+          workspaces: .
 
       - name: Install Linux system dependencies
         run: |
@@ -66,20 +66,20 @@ jobs:
 
       - name: Prepare Pandoc 3.14 for portable AppImage
         run: |
-          mkdir -p src-tauri/target/pandoc-portable
-          curl -fsSL "https://github.com/jgm/pandoc/releases/download/3.14/pandoc-3.14-linux-amd64.tar.gz" -o src-tauri/target/pandoc-portable/pandoc.tar.gz
-          echo "c5f4720cdefb3f7bdc5d07202ef579feef0d1370773c873804dd8fdaa8c4f1b8  src-tauri/target/pandoc-portable/pandoc.tar.gz" | sha256sum -c -
-          tar -xzf src-tauri/target/pandoc-portable/pandoc.tar.gz --strip-components=2 -C src-tauri/target/pandoc-portable "pandoc-3.14/bin/pandoc"
-          chmod +x src-tauri/target/pandoc-portable/pandoc
-          rm -f src-tauri/target/pandoc-portable/pandoc.tar.gz
-          cat > src-tauri/target/pandoc-portable/appimage-config.json <<'EOF'
+          mkdir -p target/pandoc-portable
+          curl -fsSL "https://github.com/jgm/pandoc/releases/download/3.14/pandoc-3.14-linux-amd64.tar.gz" -o target/pandoc-portable/pandoc.tar.gz
+          echo "c5f4720cdefb3f7bdc5d07202ef579feef0d1370773c873804dd8fdaa8c4f1b8  target/pandoc-portable/pandoc.tar.gz" | sha256sum -c -
+          tar -xzf target/pandoc-portable/pandoc.tar.gz --strip-components=2 -C target/pandoc-portable "pandoc-3.14/bin/pandoc"
+          chmod +x target/pandoc-portable/pandoc
+          rm -f target/pandoc-portable/pandoc.tar.gz
+          cat > target/pandoc-portable/appimage-config.json <<'EOF'
           {
             "bundle": {
               "createUpdaterArtifacts": true,
               "linux": {
                 "appimage": {
                   "files": {
-                    "usr/bin/pandoc": "target/pandoc-portable/pandoc",
+                    "usr/bin/pandoc": "../target/pandoc-portable/pandoc",
                     "usr/share/licenses/sciencebatch/PANDOC-GPL-2.0.txt": "../THIRD_PARTY_LICENSES/PANDOC-GPL-2.0.txt",
                     "usr/share/licenses/sciencebatch/PANDOC-NOTICE.txt": "../THIRD_PARTY_LICENSES/PANDOC-NOTICE.txt"
                   }
@@ -98,16 +98,16 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           if [ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
-            node -e "const fs=require('fs');const p='src-tauri/target/pandoc-portable/appimage-config.json';const c=JSON.parse(fs.readFileSync(p,'utf8'));c.bundle.createUpdaterArtifacts=false;fs.writeFileSync(p,JSON.stringify(c,null,2));"
+            node -e "const fs=require('fs');const p='target/pandoc-portable/appimage-config.json';const c=JSON.parse(fs.readFileSync(p,'utf8'));c.bundle.createUpdaterArtifacts=false;fs.writeFileSync(p,JSON.stringify(c,null,2));"
           fi
-          pnpm tauri build --bundles appimage --config src-tauri/target/pandoc-portable/appimage-config.json
+          pnpm tauri build --bundles appimage --config target/pandoc-portable/appimage-config.json
 
       - name: Stage Linux release artifacts
         run: |
           mkdir -p release-assets
-          cp src-tauri/target/release/bundle/deb/*.deb release-assets/
-          cp src-tauri/target/release/bundle/appimage/*.AppImage release-assets/
-          for sig in src-tauri/target/release/bundle/appimage/*.AppImage.sig; do
+          cp target/release/bundle/deb/*.deb release-assets/
+          cp target/release/bundle/appimage/*.AppImage release-assets/
+          for sig in target/release/bundle/appimage/*.AppImage.sig; do
             if [ -f "$sig" ]; then cp "$sig" release-assets/; fi
           done
           ls -la release-assets
@@ -146,7 +146,7 @@ jobs:
       - name: Cache Rust build artifacts
         uses: Swatinem/rust-cache@v2
         with:
-          workspaces: src-tauri
+          workspaces: .
 
       - name: Cache vcpkg packages
         uses: actions/cache@v4
@@ -218,23 +218,23 @@ jobs:
           $portableStage = Join-Path $env:RUNNER_TEMP "portable-stage"
           New-Item -ItemType Directory -Force -Path $releaseAssets, $portableStage | Out-Null
 
-          Copy-Item -Path "src-tauri/target/release/bundle/nsis/*.exe" -Destination $releaseAssets -Force
-          Get-ChildItem -Path "src-tauri/target/release/bundle/nsis" -Filter "*.sig" -ErrorAction SilentlyContinue | ForEach-Object {
+          Copy-Item -Path "target/release/bundle/nsis/*.exe" -Destination $releaseAssets -Force
+          Get-ChildItem -Path "target/release/bundle/nsis" -Filter "*.sig" -ErrorAction SilentlyContinue | ForEach-Object {
             Copy-Item -Path $_.FullName -Destination $releaseAssets -Force
           }
           if ($env:WINDOWS_BUILD_MSI -eq "true") {
-            $msiFiles = Get-ChildItem -Path "src-tauri/target/release/bundle/msi" -Filter "*.msi" -ErrorAction Stop
+            $msiFiles = Get-ChildItem -Path "target/release/bundle/msi" -Filter "*.msi" -ErrorAction Stop
             if (-not $msiFiles) {
               throw "Expected .msi bundle was not generated."
             }
             Copy-Item -Path $msiFiles.FullName -Destination $releaseAssets -Force
-            Get-ChildItem -Path "src-tauri/target/release/bundle/msi" -Filter "*.sig" -ErrorAction SilentlyContinue | ForEach-Object {
+            Get-ChildItem -Path "target/release/bundle/msi" -Filter "*.sig" -ErrorAction SilentlyContinue | ForEach-Object {
               Copy-Item -Path $_.FullName -Destination $releaseAssets -Force
             }
           }
 
-          Copy-Item -Path "src-tauri/target/release/sciencebatch.exe" -Destination $portableStage -Force
-          Copy-Item -Path "src-tauri/target/release/sciencebatch-cli.exe" -Destination $portableStage -Force
+          Copy-Item -Path "target/release/sciencebatch.exe" -Destination $portableStage -Force
+          Copy-Item -Path "target/release/sciencebatch-cli.exe" -Destination $portableStage -Force
 
           $pandocZip = Join-Path $env:RUNNER_TEMP "pandoc-3.14-windows-x86_64.zip"
           $pandocExtract = Join-Path $env:RUNNER_TEMP "pandoc-3.14-extract"
@@ -304,6 +304,15 @@ jobs:
           else
             echo "No .sig files present (TAURI_SIGNING_PRIVATE_KEY secret not set); skipping latest.json generation."
           fi
+
+      - name: Exclude standalone .sig files from release assets
+        run: |
+          rm -f release-artifacts/*.sig
+          if ls release-artifacts/*.sig >/dev/null 2>&1; then
+            echo "Unexpected .sig files still present in release-artifacts" >&2
+            exit 1
+          fi
+          ls -la release-artifacts
 
       - name: Generate SHA256SUMS.txt
         run: |

@@ -1,0 +1,53 @@
+[package]
+name = "sciencebatch-core"
+version = "0.8.0"
+description = "Decoupled pure-Rust compilation, VFS, diagnostics, and project filesystem core for ScienceBatch"
+authors = ["ScienceBatch Contributors"]
+license = "Apache-2.0"
+edition = "2021"
+
+[features]
+# Default to pure-Rust Typst so external mobile/Android (Kotlin) consumers
+# never pull C/C++ Tectonic/HarfBuzz/ICU/Fontconfig or desktop subprocess dependencies.
+default = ["typst"]
+typst = [
+    "dep:typst",
+    "dep:typst-embed",
+    "dep:typst-layout",
+    "dep:typst-pdf",
+    "dep:typst-syntax",
+]
+latex-tectonic = [
+    "dep:tectonic",
+    "dep:tectonic_bundles",
+    "dep:tectonic_errors",
+    "dep:tectonic_io_base",
+    "dep:tectonic_status_base",
+    "dep:sha2",
+]
+worker-subprocess = []
+
+[dependencies]
+flate2 = "1"
+regex = "1"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+zip = { version = "2.2", default-features = false, features = ["deflate"] }
+
+# Pure-Rust Typst engine (mobile/Android-safe)
+typst = { version = "=0.15.1", optional = true }
+typst-embed = { version = "0.1", features = ["pdf", "bundled-fonts"], optional = true }
+typst-layout = { version = "=0.15.1", optional = true }
+typst-pdf = { version = "=0.15.1", optional = true }
+typst-syntax = { version = "=0.15.1", optional = true }
+
+# Tectonic LaTeX engine (desktop/native C/C++ dependencies)
+sha2 = { version = "0.10", optional = true }
+tectonic = { version = "=0.17.0", optional = true }
+tectonic_bundles = { version = "=0.4.2", optional = true }
+tectonic_io_base = { version = "0.6", optional = true }
+tectonic_errors = { version = "0.3", optional = true }
+tectonic_status_base = { version = "0.2", optional = true }
+
+[dev-dependencies]
+tempfile = "3"

@@ -1,11 +1,11 @@
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
+use crate::compiler::embedded::{
+    SIMPLEICONS_GLYPHS_STR as SIMPLE_ICONS_TEX, SIMPLEICONS_OTF as SIMPLE_ICONS_OTF,
+};
+
 const DEFAULT_ACCENT_HEX: &str = "0F4761";
-const SIMPLE_ICONS_OTF: &[u8] =
-    include_bytes!("../../embedded_packages/simpleicons/SimpleIcons.otf");
-const SIMPLE_ICONS_TEX: &str =
-    include_str!("../../embedded_packages/simpleicons/simpleiconsglyphs-xeluatex.tex");
 
 static SIMPLE_ICON_CODEPOINTS: OnceLock<HashMap<String, char>> = OnceLock::new();
 

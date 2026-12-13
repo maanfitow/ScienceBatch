@@ -1,11 +1,11 @@
-pub mod embedded;
 pub mod latex;
-pub mod starter;
-pub mod synctex;
-pub mod typst;
-pub mod typst_sourcemap;
-pub mod worker;
 
 pub use latex::compile_latex_to_pdf;
-pub use typst::compile_typst_to_pdf;
-pub use worker::run_compiler_worker;
+pub use sciencebatch_core::compiler::typst::{compile_typst_snapshot, compile_typst_to_pdf};
+pub use sciencebatch_core::compiler::{
+    embedded, starter, synctex, typst, typst_sourcemap, worker,
+};
+
+pub fn run_compiler_worker() {
+    sciencebatch_core::compiler::worker::run_compiler_worker_with_latex(compile_latex_to_pdf);
+}

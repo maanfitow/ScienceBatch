@@ -1,0 +1,31 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/sciencebatch-core",
+    "src-tauri",
+]
+default-members = [
+    "crates/sciencebatch-core",
+    "src-tauri",
+]
+
+[patch.crates-io]
+tectonic = { path = "src-tauri/vendor/tectonic" }
+tectonic_bundles = { path = "src-tauri/vendor/tectonic_bundles" }
+tectonic_geturl = { path = "src-tauri/vendor/tectonic_geturl" }
+
+# Keep full file:line backtraces while cutting local crate debug artifact size and link time
+[profile.dev]
+debug = "line-tables-only"
+
+# Optimize external dependencies (Tectonic, Typst, ICU, HarfBuzz) in dev mode for fast PDF compilation
+# and strip heavy debug symbols to prevent multi-gigabyte target folder bloat
+[profile.dev.package."*"]
+opt-level = 3
+debug = false
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = true
+debug = false
