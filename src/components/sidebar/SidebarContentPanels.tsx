@@ -6,6 +6,7 @@ import { FileTree } from '../FileTree';
 import { GlobalSearchView } from './GlobalSearchView';
 import { DocumentOutlineView } from './DocumentOutlineView';
 import { GitStatusView } from './GitStatusView';
+import { RemotePanel } from './RemotePanel';
 import { DependenciesPanel } from './DependenciesPanel';
 import type { useProjectResources } from '../../hooks/useProjectResources';
 
@@ -46,6 +47,7 @@ interface SidebarContentPanelsProps {
   onBranchChanged?: () => Promise<void | boolean> | void | boolean;
   onWorktreeUpdateBusyChange?: (busy: boolean) => void;
   hasUnsavedChanges?: boolean;
+  onOpenCloneRepository?: () => void;
   resources: ReturnType<typeof useProjectResources>;
 }
 
@@ -82,6 +84,7 @@ export const SidebarContentPanels: React.FC<SidebarContentPanelsProps> = ({
   onBranchChanged,
   onWorktreeUpdateBusyChange,
   hasUnsavedChanges,
+  onOpenCloneRepository,
   resources,
 }) => {
   const isSplit = Boolean(activeTopTool && activeBottomTool);
@@ -160,6 +163,18 @@ export const SidebarContentPanels: React.FC<SidebarContentPanelsProps> = ({
               onBranchChanged={onBranchChanged}
               onWorktreeUpdateBusyChange={onWorktreeUpdateBusyChange}
               hasUnsavedChanges={hasUnsavedChanges}
+              onClose={() => onCloseTool(slot)}
+            />
+          </div>
+        );
+
+      case 'remote':
+        return (
+          <div className="sidebar-tool-panel-content">
+            <RemotePanel
+              projectRoot={projectRoot}
+              projectName={projectName}
+              onOpenCloneRepository={onOpenCloneRepository}
               onClose={() => onCloseTool(slot)}
             />
           </div>

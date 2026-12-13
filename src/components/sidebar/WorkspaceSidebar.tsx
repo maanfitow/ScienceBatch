@@ -1,4 +1,5 @@
 import React from 'react';
+import { useTranslation } from 'react-i18next';
 import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels';
 import { FileItem } from '../../types';
 import { SidebarToolId } from '../../types/sidebar';
@@ -7,6 +8,7 @@ import { FileTree } from '../FileTree';
 import { GlobalSearchView } from './GlobalSearchView';
 import { DocumentOutlineView } from './DocumentOutlineView';
 import { GitStatusView } from './GitStatusView';
+import { RemotePanel } from './RemotePanel';
 import { DependenciesPanel } from './DependenciesPanel';
 import type { useProjectResources } from '../../hooks/useProjectResources';
 
@@ -34,6 +36,7 @@ interface WorkspaceSidebarProps {
   onBranchChanged?: () => Promise<void | boolean> | void | boolean;
   onWorktreeUpdateBusyChange?: (busy: boolean) => void;
   hasUnsavedChanges?: boolean;
+  onOpenCloneRepository?: () => void;
 
   // Sidebar State & Actions
   topTools: SidebarToolId[];
@@ -71,6 +74,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
   onBranchChanged,
   onWorktreeUpdateBusyChange,
   hasUnsavedChanges,
+  onOpenCloneRepository,
   topTools,
   bottomTools,
   activeTopTool,
@@ -84,6 +88,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
   onSplitRatioChange,
   resources,
 }) => {
+  const { t } = useTranslation(['sidebar', 'common']);
   const isSplit = Boolean(isOpen && activeTopTool && activeBottomTool);
   const hasActivePanel = Boolean(isOpen && (activeTopTool || activeBottomTool));
 
@@ -159,6 +164,18 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
           </div>
         );
 
+      case 'remote':
+        return (
+          <div className="sidebar-tool-panel-content">
+            <RemotePanel
+              projectRoot={projectRoot}
+              projectName={projectName}
+              onOpenCloneRepository={onOpenCloneRepository}
+              onClose={() => onCloseTool(slot)}
+            />
+          </div>
+        );
+
       case 'dependencies':
         return resources
           ? (
@@ -169,7 +186,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
               engine={engine}
             />
           )
-          : <div className="sidebar-tool-panel-content">Open a project to view dependencies.</div>;
+          : <div className="sidebar-tool-panel-content">{t('sidebar:workspace.openProjectDependencies')}</div>;
 
       default:
         return null;

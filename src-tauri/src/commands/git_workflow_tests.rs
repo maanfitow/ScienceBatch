@@ -22,7 +22,8 @@ impl TestDirectory {
             id
         ));
         std::fs::create_dir_all(&path).expect("temporary test directory should be created");
-        Self(path)
+        let canonical = canonicalize_clean(&path).unwrap_or(path);
+        Self(canonical)
     }
 
     fn path(&self) -> &Path {
@@ -228,12 +229,18 @@ async fn remote_add_edit_and_multiple_remotes_are_reflected_in_repository_info()
         .iter()
         .find(|remote| remote.name == "backup")
         .unwrap();
-    assert_eq!(Path::new(&origin.fetch_url), first.canonicalize().unwrap());
     assert_eq!(
-        Path::new(&origin.push_url),
-        push_only.canonicalize().unwrap()
+        canonicalize_clean(Path::new(&origin.fetch_url)).unwrap(),
+        canonicalize_clean(&first).unwrap()
     );
-    assert_eq!(Path::new(&backup.fetch_url), first.canonicalize().unwrap());
+    assert_eq!(
+        canonicalize_clean(Path::new(&origin.push_url)).unwrap(),
+        canonicalize_clean(&push_only).unwrap()
+    );
+    assert_eq!(
+        canonicalize_clean(Path::new(&backup.fetch_url)).unwrap(),
+        canonicalize_clean(&first).unwrap()
+    );
 }
 
 #[tokio::test]
@@ -306,10 +313,12 @@ async fn clone_creates_a_new_repository_and_refuses_existing_destinations() {
     .expect("clone should succeed for a local fixture");
     assert_eq!(
         Path::new(&cloned.project_path),
-        destination.canonicalize().unwrap()
+        canonicalize_clean(&destination).unwrap()
     );
     assert_eq!(
-        std::fs::read_to_string(destination.join("paper.tex")).unwrap(),
+        std::fs::read_to_string(destination.join("paper.tex"))
+            .unwrap()
+            .replace("\r\n", "\n"),
         "\\documentclass{article}\n"
     );
     assert_eq!(
@@ -354,8 +363,11 @@ async fn clone_failure_reports_and_retains_the_partial_destination() {
     .await
     .expect_err("clone from a missing local repository should fail");
     assert_eq!(
-        error.partial_path.as_deref(),
-        Some(destination.to_string_lossy().as_ref())
+        error
+            .partial_path
+            .as_deref()
+            .map(|value| canonicalize_clean(Path::new(value)).unwrap()),
+        Some(canonicalize_clean(&destination).unwrap())
     );
     assert!(
         destination.exists(),
@@ -449,7 +461,9 @@ async fn pull_fast_forwards_despite_user_rebase_and_autostash_preferences() {
 
     assert_ne!(head(&repo), previous_head);
     assert_eq!(
-        std::fs::read_to_string(repo.join("remote.txt")).unwrap(),
+        std::fs::read_to_string(repo.join("remote.txt"))
+            .unwrap()
+            .replace("\r\n", "\n"),
         "remote update\n"
     );
     assert!(repository_info(&repo).await.worktree_clean);

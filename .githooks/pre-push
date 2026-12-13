@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo_root="$(git rev-parse --show-toplevel)"
+cd "$repo_root"
+
+zero_sha="0000000000000000000000000000000000000000"
+run_frontend=0
+run_rust=0
+has_pushes=0
+changed_files=""
+
+collect_changed_files() {
+  local local_sha="$1"
+  local remote_sha="$2"
+
+  if [ "$remote_sha" != "$zero_sha" ] && git cat-file -e "${remote_sha}^{commit}" 2>/dev/null; then
+    git diff --name-only "$remote_sha" "$local_sha"
+    return 0
+  fi
+
+  local base_ref=""
+  if git rev-parse --verify --quiet origin/develop >/dev/null; then
+    base_ref="origin/develop"
+  elif git rev-parse --verify --quiet develop >/dev/null; then
+    base_ref="develop"
+  elif git rev-parse --verify --quiet origin/main >/dev/null; then
+    base_ref="origin/main"
+  fi
+
+  if [ -n "$base_ref" ]; then
+    local merge_base
+    merge_base="$(git merge-base "$base_ref" "$local_sha" || true)"
+    if [ -n "$merge_base" ]; then
+      git diff --name-only "$merge_base" "$local_sha"
+      return 0
+    fi
+  fi
+
+  return 1
+}
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+  [ -z "${local_ref:-}" ] && continue
+  # Skip branch/tag deletions.
+  if [ "$local_sha" = "$zero_sha" ]; then
+    continue
+  fi
+  has_pushes=1
+
+  # Always run full verification when pushing directly to develop or main.
+  if [ "$remote_ref" = "refs/heads/develop" ] || [ "$remote_ref" = "refs/heads/main" ]; then
+    run_frontend=1
+    run_rust=1
+    break
+  fi
+
+  if files="$(collect_changed_files "$local_sha" "$remote_sha")"; then
+    changed_files+=$'\n'"$files"
+  else
+    run_frontend=1
+    run_rust=1
+    break
+  fi
+done
+
+if [ "$has_pushes" -eq 0 ]; then
+  exit 0
+fi
+
+if [ "$run_frontend" -eq 0 ] || [ "$run_rust" -eq 0 ]; then
+  while IFS= read -r file; do
+    [ -z "$file" ] && continue
+    case "$file" in
+      src/*|scripts/*|package.json|pnpm-lock.yaml|tsconfig*.json|vite.config.ts|index.html)
+        run_frontend=1
+        ;;
+      src-tauri/*)
+        run_rust=1
+        ;;
+    esac
+  done <<< "$changed_files"
+fi
+
+if [ "$run_frontend" -eq 0 ] && [ "$run_rust" -eq 0 ]; then
+  echo "[pre-push] Docs/non-code push only; skipping build and test checks."
+  exit 0
+fi
+
+if [ "$run_frontend" -eq 1 ]; then
+  echo "[pre-push] Running frontend TypeScript check and verification scripts..."
+  pnpm tsc --noEmit
+  node scripts/test-i18n-parity.mjs
+  node scripts/test-writing-tools.mjs
+  node scripts/test-text-formatting.mjs
+  node scripts/test-typst-writing-tools.mjs
+  node scripts/test-pdf-rendering-helpers.mjs
+  node scripts/test-editor-clipboard.mjs
+fi
+
+if [ "$run_rust" -eq 1 ]; then
+  echo "[pre-push] Running Rust workspace check and library tests..."
+  mkdir -p dist
+  TAURI_CONFIG='{"bundle":{"externalBin":[]}}' cargo check --manifest-path src-tauri/Cargo.toml
+  TAURI_CONFIG='{"bundle":{"externalBin":[]}}' cargo test --manifest-path src-tauri/Cargo.toml --lib
+
+  echo "[pre-push] Checking Rust target size budget (threshold: 10 GiB)..."
+  node scripts/prune-rust-target.mjs --max-gb 10
+fi
+
+echo "[pre-push] All required checks passed."

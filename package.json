@@ -1,7 +1,7 @@
 {
   "name": "sciencebatch",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.7.0",
   "type": "module",
   "license": "Apache-2.0",
   "scripts": {
@@ -10,15 +10,20 @@
     "build:cli": "node scripts/build-cli-sidecar.mjs",
     "package:skills": "node scripts/package-sciencebatch-skills.mjs",
     "preview": "vite preview",
+    "setup:hooks": "git config core.hooksPath .githooks",
+    "clean:rust": "node scripts/prune-rust-target.mjs",
     "tauri": "tauri"
   },
   "dependencies": {
+    "@fontsource/inter": "^5.3.0",
+    "@fontsource/jetbrains-mono": "^5.3.0",
     "@monaco-editor/react": "^4.6.0",
     "@tauri-apps/api": "^2.12.1",
     "@tauri-apps/plugin-clipboard-manager": "^2.4.1",
     "@tauri-apps/plugin-dialog": "^2.0.0",
     "@tauri-apps/plugin-fs": "^2.0.0",
     "clsx": "^2.1.1",
+    "i18next": "^27.2.7",
     "katex": "^0.19.0",
     "lucide-react": "^1.16.0",
     "monaco-editor": "^0.52.0",
@@ -26,6 +31,7 @@
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-hotkeys-hook": "^4.6.1",
+    "react-i18next": "^18.0.3",
     "react-resizable-panels": "^2.1.7",
     "sonner": "^2.0.1",
     "tailwind-merge": "^2.6.0"

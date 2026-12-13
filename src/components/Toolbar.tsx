@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
 import { 
   Play, 
   Square,
@@ -14,8 +15,13 @@ import {
   Sidebar,
   RefreshCw,
   Archive,
-  ChevronDown
+  ChevronDown,
+  FileOutput,
 } from 'lucide-react';
+import { DEFAULT_KEYMAPS, formatBindingForDisplay } from '../settings/keymaps';
+import type { KeymapSettings } from '../types/settings';
+import type { PandocModel } from '../hooks/usePandoc';
+import { formatBytes } from './resourceUtils';
 
 interface ToolbarProps {
   onCompile: () => void;
@@ -36,6 +42,10 @@ interface ToolbarProps {
   sidebarOpen: boolean;
   onToggleSidebar: () => void;
   hasOpenProject: boolean;
+  keymaps?: KeymapSettings;
+  pandoc?: PandocModel;
+  onExportDocx?: () => void;
+  onOpenWordExportSetup?: () => void;
 }
 
 export const Toolbar: React.FC<ToolbarProps> = ({
@@ -57,9 +67,16 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   sidebarOpen,
   onToggleSidebar,
   hasOpenProject,
+  keymaps = DEFAULT_KEYMAPS,
+  pandoc,
+  onExportDocx,
+  onOpenWordExportSetup,
 }) => {
+  const { t } = useTranslation(['menu', 'common']);
   const [isExportOpen, setIsExportOpen] = useState(false);
   const exportDropdownRef = useRef<HTMLDivElement>(null);
+  const compileShortcut = formatBindingForDisplay(keymaps['file.saveAndCompile']);
+  const toggleSidebarShortcut = formatBindingForDisplay(keymaps['view.toggleSidebar']);
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -79,6 +96,10 @@ export const Toolbar: React.FC<ToolbarProps> = ({
       document.removeEventListener('keydown', handleEscape);
     };
   }, []);
+
+  const engineLabel = t(engine === 'latex' ? 'common:engines.latex' : 'common:engines.typst');
+  const zoomPercent = Math.round(zoom * 100);
+
   return (
     <header className="toolbar">
       <div className="toolbar-left">
@@ -88,8 +109,8 @@ export const Toolbar: React.FC<ToolbarProps> = ({
             type="button"
             className={`btn btn-icon ${sidebarOpen ? 'btn-sidebar-active' : ''}`}
             onClick={onToggleSidebar}
-            title="Toggle File Explorer (Ctrl + B)"
-            aria-label="Toggle File Explorer"
+            title={t('menu:toolbar.toggleExplorerTooltip', { shortcut: toggleSidebarShortcut })}
+            aria-label={t('menu:toolbar.toggleExplorerAria')}
             aria-pressed={sidebarOpen}
           >
             <Sidebar size={16} />
@@ -113,22 +134,22 @@ export const Toolbar: React.FC<ToolbarProps> = ({
             type="button"
             className="btn btn-compile btn-stop"
             onClick={onCancelCompile}
-            title="Cancel compilation (Stop)"
-            aria-label="Stop compilation"
+            title={t('menu:toolbar.stopTooltip')}
+            aria-label={t('menu:toolbar.stopAria')}
           >
             <Square size={13} fill="currentColor" className="icon-stop" />
-            <span>Stop</span>
+            <span>{t('common:actions.stop')}</span>
           </button>
         ) : (
           <button
             type="button"
             className="btn btn-compile"
             onClick={onCompile}
-            title="Compile Document (Ctrl + S)"
+            title={t('menu:toolbar.compileTooltip', { shortcut: compileShortcut })}
           >
             <Play size={16} fill="currentColor" />
-            <span>Compile</span>
-            <kbd className="shortcut-badge">Ctrl+S</kbd>
+            <span>{t('common:actions.compile')}</span>
+            {compileShortcut && <kbd className="shortcut-badge">{compileShortcut}</kbd>}
           </button>
         )}
 
@@ -137,19 +158,19 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           {compilationStatus === 'compiling' && (
             <span className="status-badge status-compiling">
               <Loader2 className="animate-spin" size={13} />
-              {statusMessage || 'Processing document...'}
+              {statusMessage || t('menu:toolbar.processingDocument')}
             </span>
           )}
           {compilationStatus === 'success' && (
             <span className="status-badge status-success">
               <CheckCircle2 size={13} />
-              {statusMessage || 'Ready'}
+              {statusMessage || t('menu:toolbar.ready')}
             </span>
           )}
           {compilationStatus === 'error' && (
             <span className="status-badge status-error" title={statusMessage}>
               <AlertCircle size={13} />
-              Compilation error
+              {t('menu:toolbar.compilationError')}
             </span>
           )}
         </div>
@@ -161,17 +182,17 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           type="button"
           className="btn btn-secondary btn-sm engine-toggle-btn"
           onClick={() => onSwitchEngine(engine === 'latex' ? 'typst' : 'latex')}
-          title={`Click to switch typesetting engine (Currently: ${engine === 'latex' ? 'LaTeX' : 'Typst'})`}
+          title={t('menu:toolbar.switchEngineTooltip', { engine: engineLabel })}
         >
           {engine === 'typst' ? (
             <>
               <FileCode size={13} className="icon-typst" />
-              <span>Engine: Typst</span>
+              <span>{t('menu:toolbar.engineLabel', { engine: engineLabel })}</span>
             </>
           ) : (
             <>
               <FileText size={13} className="icon-latex" />
-              <span>Engine: LaTeX</span>
+              <span>{t('menu:toolbar.engineLabel', { engine: engineLabel })}</span>
             </>
           )}
           <RefreshCw size={11} className="text-muted ml-1" />
@@ -183,8 +204,8 @@ export const Toolbar: React.FC<ToolbarProps> = ({
             type="button"
             className="btn btn-icon"
             onClick={onZoomOut}
-            title="Zoom out"
-            aria-label="Zoom out"
+            title={t('menu:toolbar.zoomOut')}
+            aria-label={t('menu:toolbar.zoomOut')}
             disabled={!hasPdf}
           >
             <ZoomOut size={16} />
@@ -193,18 +214,18 @@ export const Toolbar: React.FC<ToolbarProps> = ({
             type="button"
             className="btn btn-zoom-level"
             onClick={onZoomReset}
-            title="Reset zoom to 100%"
-            aria-label={`Zoom level ${Math.round(zoom * 100)}%, click to reset`}
+            title={t('menu:toolbar.zoomResetTooltip')}
+            aria-label={t('menu:toolbar.zoomLevelAria', { percent: zoomPercent })}
             disabled={!hasPdf}
           >
-            {Math.round(zoom * 100)}%
+            {zoomPercent}%
           </button>
           <button
             type="button"
             className="btn btn-icon"
             onClick={onZoomIn}
-            title="Zoom in"
-            aria-label="Zoom in"
+            title={t('menu:toolbar.zoomIn')}
+            aria-label={t('menu:toolbar.zoomIn')}
             disabled={!hasPdf}
           >
             <ZoomIn size={16} />
@@ -213,8 +234,8 @@ export const Toolbar: React.FC<ToolbarProps> = ({
             type="button"
             className="btn btn-icon"
             onClick={onFitWidth}
-            title="Fit to width"
-            aria-label="Fit to width"
+            title={t('menu:toolbar.fitWidth')}
+            aria-label={t('menu:toolbar.fitWidth')}
             disabled={!hasPdf}
           >
             <Maximize2 size={16} />
@@ -226,13 +247,19 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           <button
             type="button"
             className={`btn btn-secondary export-btn ${isExportOpen ? 'btn-active' : ''}`}
-            onClick={() => setIsExportOpen(!isExportOpen)}
-            title="Export document in various formats"
+            onClick={() => {
+              const nextOpen = !isExportOpen;
+              setIsExportOpen(nextOpen);
+              if (nextOpen) {
+                void pandoc?.ensureChecked();
+              }
+            }}
+            title={t('menu:toolbar.exportTooltip')}
             aria-haspopup="menu"
             aria-expanded={isExportOpen}
           >
             <Download size={15} />
-            <span>Export</span>
+            <span>{t('common:actions.export')}</span>
             <ChevronDown size={13} className={`export-caret ${isExportOpen ? 'export-caret-open' : ''}`} />
           </button>
 
@@ -247,16 +274,58 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                   }
                 }}
                 disabled={!hasPdf}
-                title={hasPdf ? "Export compiled PDF document" : "Compile document first to export PDF"}
+                title={
+                  hasPdf
+                    ? t('menu:file.exportPdfTooltipReady')
+                    : t('menu:file.exportPdfTooltipDisabled')
+                }
               >
                 <div className="toolbar-item-left">
                   <FileText size={15} className="icon-latex shrink-0" />
                   <div className="toolbar-item-text">
-                    <span className="toolbar-item-title">Download as PDF</span>
-                    <span className="toolbar-item-desc">Formatted document (.pdf)</span>
+                    <span className="toolbar-item-title">{t('menu:toolbar.downloadPdfTitle')}</span>
+                    <span className="toolbar-item-desc">{t('menu:toolbar.downloadPdfDesc')}</span>
                   </div>
                 </div>
               </button>
+
+              {pandoc?.status?.available && onExportDocx && (
+                <div className="export-docx-menu-item-wrap">
+                  <div id="toolbar-docx-beta-hint" className="export-docx-hint-popover" role="tooltip">
+                    <div className="export-docx-hint-header">
+                      <span className="export-beta-badge">{t('menu:file.exportDocxBadge')}</span>
+                      <strong>{t('menu:file.exportDocxComparisonTitle')}</strong>
+                    </div>
+                    <p className="export-docx-hint-body">{t('menu:file.exportDocxComparisonBody')}</p>
+                    {!hasPdf && (
+                      <p className="export-docx-hint-req">{t('menu:toolbar.downloadDocxTooltipDisabled')}</p>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    className={`toolbar-dropdown-item ${!hasPdf ? 'item-disabled' : ''}`}
+                    disabled={!hasPdf}
+                    aria-describedby="toolbar-docx-beta-hint"
+                    onClick={() => {
+                      if (hasPdf) {
+                        onExportDocx();
+                        setIsExportOpen(false);
+                      }
+                    }}
+                  >
+                    <div className="toolbar-item-left">
+                      <FileOutput size={15} className="icon-docx shrink-0" />
+                      <div className="toolbar-item-text">
+                        <span className="toolbar-item-title-row">
+                          <span className="toolbar-item-title">{t('menu:toolbar.downloadDocxTitle')}</span>
+                          <span className="export-beta-badge">{t('menu:file.exportDocxBadge')}</span>
+                        </span>
+                        <span className="toolbar-item-desc">{t('menu:toolbar.downloadDocxDesc')}</span>
+                      </div>
+                    </div>
+                  </button>
+                </div>
+              )}
 
               <button
                 className="toolbar-dropdown-item"
@@ -264,16 +333,60 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                   onExportZip();
                   setIsExportOpen(false);
                 }}
-                title="Package all project source files and assets into a ZIP archive"
+                title={t('menu:toolbar.downloadZipTooltip')}
               >
                 <div className="toolbar-item-left">
                   <Archive size={15} className="icon-archive shrink-0" />
                   <div className="toolbar-item-text">
-                    <span className="toolbar-item-title">Download as Source</span>
-                    <span className="toolbar-item-desc">Complete project archive (.zip)</span>
+                    <span className="toolbar-item-title">{t('menu:toolbar.downloadZipTitle')}</span>
+                    <span className="toolbar-item-desc">{t('menu:toolbar.downloadZipDesc')}</span>
                   </div>
                 </div>
               </button>
+
+              {pandoc && !pandoc.status?.available && (
+                <>
+                  <div className="dropdown-divider" />
+                  <div className="toolbar-export-footer-hint">
+                    <p className="toolbar-export-footer-copy">
+                      {pandoc.status?.detectedUnsupportedVersion
+                        ? t('menu:toolbar.wordExportUnsupportedHint', {
+                            version: pandoc.status.detectedUnsupportedVersion,
+                            minimum: pandoc.status.minimumVersion,
+                          })
+                        : pandoc.status?.downloadSizeBytes != null
+                          ? t('menu:toolbar.wordExportRequiresPandocWithSize', {
+                              size: formatBytes(pandoc.status.downloadSizeBytes),
+                            })
+                          : t('menu:toolbar.wordExportRequiresPandoc')}
+                    </p>
+                    <div className="toolbar-export-footer-actions">
+                      <button
+                        type="button"
+                        className="toolbar-export-setup-btn"
+                        onClick={() => {
+                          onOpenWordExportSetup?.();
+                          setIsExportOpen(false);
+                        }}
+                      >
+                        {t('menu:toolbar.enableWordExportButton')}
+                      </button>
+                      <button
+                        type="button"
+                        className="toolbar-export-recheck-btn"
+                        disabled={pandoc.isChecking}
+                        onClick={() => {
+                          void pandoc.recheck();
+                        }}
+                      >
+                        {pandoc.isChecking
+                          ? t('menu:toolbar.recheckingPathButton')
+                          : t('menu:toolbar.recheckPathButton')}
+                      </button>
+                    </div>
+                  </div>
+                </>
+              )}
             </div>
           )}
         </div>

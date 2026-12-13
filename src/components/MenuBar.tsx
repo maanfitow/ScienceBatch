@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
 import { invoke } from '@tauri-apps/api/core';
 import {
   FolderPlus,
@@ -37,9 +38,16 @@ import {
   ListTree,
   WrapText,
   Terminal,
+  RefreshCw,
+  SlidersHorizontal,
+  Settings,
+  FileOutput,
+  Wrench,
 } from 'lucide-react';
-import { useTheme, THEME_OPTIONS } from '../themes/ThemeContext';
 import { RecentProject } from '../types';
+import { DEFAULT_KEYMAPS, formatBindingForDisplay } from '../settings/keymaps';
+import { DEFAULT_UI_ZOOM_PERCENT, type KeymapSettings } from '../types/settings';
+import type { PandocModel } from '../hooks/usePandoc';
 
 export type EditorMenuAction = 'cut' | 'copy' | 'paste' | 'comment' | 'commandPalette';
 
@@ -71,8 +79,14 @@ interface MenuBarProps {
   onZoomOut: () => void;
   onZoomReset: () => void;
   onFitWidth?: () => void;
+  uiZoomPercent?: number;
+  onUiZoomIn?: () => void;
+  onUiZoomOut?: () => void;
+  onUiZoomReset?: () => void;
   wordWrap?: boolean;
   onToggleWordWrap?: () => void;
+  onOpenSettings?: () => void;
+  keymaps?: KeymapSettings;
   recentProjects: RecentProject[];
   onOpenRecentProject: (path: string) => void;
   hasOpenProject: boolean;
@@ -83,10 +97,12 @@ interface MenuBarProps {
   onRedo?: () => void;
   onFindReplace?: () => void;
   onEditorAction?: (action: EditorMenuAction) => void;
+  onCheckForUpdates?: () => void;
+  isCheckingForUpdates?: boolean;
+  pandoc?: PandocModel;
+  onExportDocx?: () => void;
+  onOpenWordExportSetup?: () => void;
 }
-
-const DARK_THEME_OPTIONS = THEME_OPTIONS.filter((option) => option.id !== 'light');
-const LIGHT_THEME_OPTIONS = THEME_OPTIONS.filter((option) => option.id === 'light');
 
 export const MenuBar: React.FC<MenuBarProps> = ({
   onNewProject,
@@ -116,8 +132,14 @@ export const MenuBar: React.FC<MenuBarProps> = ({
   onZoomOut,
   onZoomReset,
   onFitWidth,
+  uiZoomPercent = DEFAULT_UI_ZOOM_PERCENT,
+  onUiZoomIn,
+  onUiZoomOut,
+  onUiZoomReset,
   wordWrap = true,
   onToggleWordWrap,
+  onOpenSettings,
+  keymaps = DEFAULT_KEYMAPS,
   recentProjects,
   onOpenRecentProject,
   hasOpenProject,
@@ -128,31 +150,41 @@ export const MenuBar: React.FC<MenuBarProps> = ({
   onRedo,
   onFindReplace,
   onEditorAction,
+  onCheckForUpdates,
+  isCheckingForUpdates = false,
+  pandoc,
+  onExportDocx,
+  onOpenWordExportSetup,
 }) => {
+  const { t } = useTranslation(['menu', 'common']);
   const resolvedHasProjectFolder = hasProjectFolder ?? hasOpenProject;
   const resolvedHasPdf = hasPdf ?? true;
   const resolvedHasActiveSourceEditor = hasActiveSourceEditor ?? hasOpenProject;
-  const { theme, setTheme } = useTheme();
   const [activeMenu, setActiveMenu] = useState<string | null>(null);
   const [showRecentSubmenu, setShowRecentSubmenu] = useState<boolean>(false);
   const [showExportSubmenu, setShowExportSubmenu] = useState<boolean>(false);
+  const [showPdfZoomSubmenu, setShowPdfZoomSubmenu] = useState<boolean>(false);
   const menuBarRef = useRef<HTMLDivElement>(null);
+
+  const closeAllSubmenus = () => {
+    setShowRecentSubmenu(false);
+    setShowExportSubmenu(false);
+    setShowPdfZoomSubmenu(false);
+  };
 
   // Close menus on click outside or Escape
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
       if (menuBarRef.current && !menuBarRef.current.contains(e.target as Node)) {
         setActiveMenu(null);
-        setShowRecentSubmenu(false);
-        setShowExportSubmenu(false);
+        closeAllSubmenus();
       }
     };
     const handleEscape = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && activeMenu !== null) {
         e.preventDefault();
         setActiveMenu(null);
-        setShowRecentSubmenu(false);
-        setShowExportSubmenu(false);
+        closeAllSubmenus();
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
@@ -163,7 +195,13 @@ export const MenuBar: React.FC<MenuBarProps> = ({
     };
   }, [activeMenu]);
 
-  const MENU_ORDER = ['file', 'edit', 'view', 'tools', 'theme', 'help'] as const;
+  useEffect(() => {
+    if (showExportSubmenu) {
+      void pandoc?.ensureChecked();
+    }
+  }, [showExportSubmenu, pandoc?.ensureChecked]);
+
+  const MENU_ORDER = ['file', 'edit', 'view', 'tools', 'help'] as const;
 
   const handleMenuBarKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (!activeMenu) return;
@@ -172,14 +210,12 @@ export const MenuBar: React.FC<MenuBarProps> = ({
       e.preventDefault();
       const nextMenu = MENU_ORDER[(currentIndex + 1) % MENU_ORDER.length];
       setActiveMenu(nextMenu);
-      setShowRecentSubmenu(false);
-      setShowExportSubmenu(false);
+      closeAllSubmenus();
     } else if (e.key === 'ArrowLeft' && currentIndex >= 0) {
       e.preventDefault();
       const prevMenu = MENU_ORDER[(currentIndex - 1 + MENU_ORDER.length) % MENU_ORDER.length];
       setActiveMenu(prevMenu);
-      setShowRecentSubmenu(false);
-      setShowExportSubmenu(false);
+      closeAllSubmenus();
     } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       const dropdown = menuBarRef.current?.querySelector<HTMLElement>('.menu-dropdown');
       if (!dropdown) return;
@@ -198,22 +234,24 @@ export const MenuBar: React.FC<MenuBarProps> = ({
 
   const handleMenuToggle = (name: string) => {
     setActiveMenu((prev) => (prev === name ? null : name));
-    setShowRecentSubmenu(false);
-    setShowExportSubmenu(false);
+    closeAllSubmenus();
   };
 
   const handleMenuHover = (name: string) => {
     if (activeMenu !== null) {
       setActiveMenu(name);
-      setShowRecentSubmenu(false);
-      setShowExportSubmenu(false);
+      closeAllSubmenus();
     }
   };
 
   const closeMenu = () => {
     setActiveMenu(null);
-    setShowRecentSubmenu(false);
-    setShowExportSubmenu(false);
+    closeAllSubmenus();
+  };
+
+  const renderShortcut = (binding: string) => {
+    const formatted = formatBindingForDisplay(binding);
+    return formatted ? <span className="menu-shortcut">{formatted}</span> : null;
   };
 
   const openExternalUrl = async (url: string) => {
@@ -275,11 +313,12 @@ export const MenuBar: React.FC<MenuBarProps> = ({
       <div className="menu-item-wrapper">
         <button
           type="button"
+          data-menu-id="file"
           className={`menu-button ${activeMenu === 'file' ? 'menu-button-active' : ''}`}
           onClick={() => handleMenuToggle('file')}
           onMouseEnter={() => handleMenuHover('file')}
         >
-          File
+          {t('menu:topLevel.file')}
         </button>
 
         {activeMenu === 'file' && (
@@ -289,9 +328,9 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                 <span className="menu-item-icon" aria-hidden="true">
                   <FolderPlus size={14} />
                 </span>
-                <span>New Project...</span>
+                <span>{t('menu:file.newProject')}</span>
               </div>
-              <span className="menu-shortcut">Ctrl+N</span>
+              {renderShortcut(keymaps['file.newProject'])}
             </button>
 
             <button type="button" className="menu-dropdown-item" onClick={() => { onOpenFolder(); closeMenu(); }}>
@@ -299,9 +338,9 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                 <span className="menu-item-icon" aria-hidden="true">
                   <FolderOpen size={14} />
                 </span>
-                <span>Open Folder...</span>
+                <span>{t('menu:file.openFolder')}</span>
               </div>
-              <span className="menu-shortcut">Ctrl+O</span>
+              {renderShortcut(keymaps['file.openFolder'])}
             </button>
 
             <button type="button" className="menu-dropdown-item" onClick={() => { onImportZip(); closeMenu(); }}>
@@ -309,9 +348,9 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                 <span className="menu-item-icon" aria-hidden="true">
                   <Archive size={14} />
                 </span>
-                <span>Import from ZIP...</span>
+                <span>{t('menu:file.importZip')}</span>
               </div>
-              <span className="menu-shortcut">Ctrl+I</span>
+              {renderShortcut(keymaps['file.importZip'])}
             </button>
 
             <button
@@ -324,7 +363,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                 <span className="menu-item-icon" aria-hidden="true">
                   <GitBranch size={14} />
                 </span>
-                <span>Clone Repository...</span>
+                <span>{t('menu:file.cloneRepository')}</span>
               </div>
             </button>
 
@@ -346,7 +385,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                   <span className="menu-item-icon" aria-hidden="true">
                     <History size={14} />
                   </span>
-                  <span>Open Recent</span>
+                  <span>{t('menu:file.openRecent')}</span>
                 </div>
                 <ChevronRight size={13} />
               </button>
@@ -373,7 +412,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                     ))
                   ) : (
                     <div className="menu-dropdown-item menu-item-disabled">
-                      <span>No recent projects</span>
+                      <span>{t('menu:file.noRecentProjects')}</span>
                     </div>
                   )}
                 </div>
@@ -389,9 +428,9 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                     <span className="menu-item-icon" aria-hidden="true">
                       <Save size={14} />
                     </span>
-                    <span>Save &amp; Compile</span>
+                    <span>{t('menu:file.saveAndCompile')}</span>
                   </div>
-                  <span className="menu-shortcut">Ctrl+S</span>
+                  {renderShortcut(keymaps['file.saveAndCompile'])}
                 </button>
 
                 {resolvedHasProjectFolder && (
@@ -405,7 +444,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                       <span className="menu-item-icon" aria-hidden="true">
                         <FileUp size={14} />
                       </span>
-                      <span>Import Files...</span>
+                      <span>{t('menu:file.importFiles')}</span>
                     </div>
                   </button>
                 )}
@@ -428,7 +467,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                       <span className="menu-item-icon" aria-hidden="true">
                         <Download size={14} />
                       </span>
-                      <span>Export Document</span>
+                      <span>{t('menu:file.exportDocument')}</span>
                     </div>
                     <ChevronRight size={13} />
                   </button>
@@ -443,25 +482,85 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                         type="button"
                         className="menu-dropdown-item"
                         disabled={!resolvedHasPdf}
-                        title={resolvedHasPdf ? 'Export compiled PDF document' : 'Compile document first to export PDF'}
+                        title={
+                          resolvedHasPdf
+                            ? t('menu:file.exportPdfTooltipReady')
+                            : t('menu:file.exportPdfTooltipDisabled')
+                        }
                         onClick={() => { onExportPdf(); closeMenu(); }}
                       >
                         <div className="menu-item-left">
                           <span className="menu-item-icon" aria-hidden="true">
                             <FileText size={14} className="icon-latex" />
                           </span>
-                          <span>PDF Document (.pdf)</span>
+                          <span>{t('menu:file.exportPdf')}</span>
                         </div>
                       </button>
+
+                      {pandoc?.status?.available && onExportDocx && (
+                        <div className="export-docx-menu-item-wrap is-menubar">
+                          <div id="menubar-docx-beta-hint" className="export-docx-hint-popover" role="tooltip">
+                            <div className="export-docx-hint-header">
+                              <span className="export-beta-badge">{t('menu:file.exportDocxBadge')}</span>
+                              <strong>{t('menu:file.exportDocxComparisonTitle')}</strong>
+                            </div>
+                            <p className="export-docx-hint-body">{t('menu:file.exportDocxComparisonBody')}</p>
+                            {!resolvedHasPdf && (
+                              <p className="export-docx-hint-req">{t('menu:file.exportDocxTooltipDisabled')}</p>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            className="menu-dropdown-item"
+                            disabled={!resolvedHasPdf}
+                            aria-describedby="menubar-docx-beta-hint"
+                            onClick={() => { if (resolvedHasPdf) { onExportDocx(); closeMenu(); } }}
+                          >
+                            <div className="menu-item-left">
+                              <span className="menu-item-icon" aria-hidden="true">
+                                <FileOutput size={14} className="icon-docx" />
+                              </span>
+                              <span>{t('menu:file.exportDocx')}</span>
+                            </div>
+                            <span className="export-beta-badge">{t('menu:file.exportDocxBadge')}</span>
+                          </button>
+                        </div>
+                      )}
 
                       <button type="button" className="menu-dropdown-item" onClick={() => { onExportZip(); closeMenu(); }}>
                         <div className="menu-item-left">
                           <span className="menu-item-icon" aria-hidden="true">
                             <Archive size={14} className="icon-archive" />
                           </span>
-                          <span>Source Archive (.zip)</span>
+                          <span>{t('menu:file.exportZip')}</span>
                         </div>
                       </button>
+
+                      {pandoc && !pandoc.status?.available ? (
+                        <>
+                          <div className="menu-divider" />
+                          <button
+                            type="button"
+                            className="menu-dropdown-item"
+                            title={
+                              pandoc.status?.detectedUnsupportedVersion
+                                ? t('menu:file.enableWordExportUnsupportedTooltip', {
+                                    version: pandoc.status.detectedUnsupportedVersion,
+                                    minimum: pandoc.status.minimumVersion,
+                                  })
+                                : t('menu:file.enableWordExportTooltip')
+                            }
+                            onClick={() => { onOpenWordExportSetup?.(); closeMenu(); }}
+                          >
+                            <div className="menu-item-left">
+                              <span className="menu-item-icon" aria-hidden="true">
+                                <Wrench size={14} />
+                              </span>
+                              <span>{t('menu:file.enableWordExport')}</span>
+                            </div>
+                          </button>
+                        </>
+                      ) : null}
                     </div>
                   )}
                 </div>
@@ -478,9 +577,9 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                     <span className="menu-item-icon" aria-hidden="true">
                       <X size={14} />
                     </span>
-                    <span>Close Tab</span>
+                    <span>{t('menu:file.closeTab')}</span>
                   </div>
-                  <span className="menu-shortcut">Ctrl+W</span>
+                  {renderShortcut(keymaps['file.closeTab'])}
                 </button>
 
                 <button
@@ -493,9 +592,9 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                     <span className="menu-item-icon" aria-hidden="true">
                       <XSquare size={14} />
                     </span>
-                    <span>Close All Unpinned</span>
+                    <span>{t('menu:file.closeAllUnpinned')}</span>
                   </div>
-                  <span className="menu-shortcut">Ctrl+Shift+W</span>
+                  {renderShortcut(keymaps['file.closeAllUnpinned'])}
                 </button>
 
                 <button type="button" className="menu-dropdown-item" onClick={() => { onCloseProject(); closeMenu(); }}>
@@ -503,7 +602,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                     <span className="menu-item-icon" aria-hidden="true">
                       <XSquare size={14} />
                     </span>
-                    <span>Close Project (Home)</span>
+                    <span>{t('menu:file.closeProject')}</span>
                   </div>
                 </button>
               </>
@@ -516,11 +615,12 @@ export const MenuBar: React.FC<MenuBarProps> = ({
       <div className="menu-item-wrapper">
         <button
           type="button"
+          data-menu-id="edit"
           className={`menu-button ${activeMenu === 'edit' ? 'menu-button-active' : ''}`}
           onClick={() => handleMenuToggle('edit')}
           onMouseEnter={() => handleMenuHover('edit')}
         >
-          Edit
+          {t('menu:topLevel.edit')}
         </button>
 
         {activeMenu === 'edit' && (
@@ -528,7 +628,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
             <button
               type="button"
               className="menu-dropdown-item"
-              aria-label="Undo"
+              aria-label={t('menu:edit.undo')}
               disabled={!resolvedHasActiveSourceEditor}
               onClick={() => { onUndo?.(); closeMenu(); }}
             >
@@ -536,14 +636,14 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                 <span className="menu-item-icon" aria-hidden="true">
                   <Undo2 size={14} />
                 </span>
-                <span>Undo</span>
+                <span>{t('menu:edit.undo')}</span>
               </div>
-              <span className="menu-shortcut">Ctrl+Z</span>
+              {renderShortcut('Ctrl+Z')}
             </button>
             <button
               type="button"
               className="menu-dropdown-item"
-              aria-label="Redo"
+              aria-label={t('menu:edit.redo')}
               disabled={!resolvedHasActiveSourceEditor}
               onClick={() => { onRedo?.(); closeMenu(); }}
             >
@@ -551,9 +651,9 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                 <span className="menu-item-icon" aria-hidden="true">
                   <Redo2 size={14} />
                 </span>
-                <span>Redo</span>
+                <span>{t('menu:edit.redo')}</span>
               </div>
-              <span className="menu-shortcut">Ctrl+Y</span>
+              {renderShortcut('Ctrl+Y')}
             </button>
             <div className="menu-divider" />
             <button
@@ -566,9 +666,9 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                 <span className="menu-item-icon" aria-hidden="true">
                   <Scissors size={14} />
                 </span>
-                <span>Cut</span>
+                <span>{t('menu:edit.cut')}</span>
               </div>
-              <span className="menu-shortcut">Ctrl+X</span>
+              {renderShortcut('Ctrl+X')}
             </button>
             <button
               type="button"
@@ -580,9 +680,9 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                 <span className="menu-item-icon" aria-hidden="true">
                   <Copy size={14} />
                 </span>
-                <span>Copy</span>
+                <span>{t('menu:edit.copy')}</span>
               </div>
-              <span className="menu-shortcut">Ctrl+C</span>
+              {renderShortcut('Ctrl+C')}
             </button>
             <button
               type="button"
@@ -594,9 +694,9 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                 <span className="menu-item-icon" aria-hidden="true">
                   <ClipboardPaste size={14} />
                 </span>
-                <span>Paste</span>
+                <span>{t('menu:edit.paste')}</span>
               </div>
-              <span className="menu-shortcut">Ctrl+V</span>
+              {renderShortcut('Ctrl+V')}
             </button>
             <div className="menu-divider" />
             <button
@@ -609,9 +709,9 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                 <span className="menu-item-icon" aria-hidden="true">
                   <Search size={14} />
                 </span>
-                <span>Find &amp; Replace</span>
+                <span>{t('menu:edit.findReplace')}</span>
               </div>
-              <span className="menu-shortcut">Ctrl+F</span>
+              {renderShortcut('Ctrl+F')}
             </button>
             <button
               type="button"
@@ -623,9 +723,9 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                 <span className="menu-item-icon" aria-hidden="true">
                   <FolderSearch size={14} />
                 </span>
-                <span>Find in Files</span>
+                <span>{t('menu:edit.findInFiles')}</span>
               </div>
-              <span className="menu-shortcut">Ctrl+Shift+F</span>
+              {renderShortcut(keymaps['view.searchInFiles'])}
             </button>
             <button
               type="button"
@@ -637,9 +737,9 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                 <span className="menu-item-icon" aria-hidden="true">
                   <MessageSquareCode size={14} />
                 </span>
-                <span>Toggle Line Comment</span>
+                <span>{t('menu:edit.toggleLineComment')}</span>
               </div>
-              <span className="menu-shortcut">Ctrl+/</span>
+              {renderShortcut('Ctrl+/')}
             </button>
           </div>
         )}
@@ -649,11 +749,12 @@ export const MenuBar: React.FC<MenuBarProps> = ({
       <div className="menu-item-wrapper">
         <button
           type="button"
+          data-menu-id="view"
           className={`menu-button ${activeMenu === 'view' ? 'menu-button-active' : ''}`}
           onClick={() => handleMenuToggle('view')}
           onMouseEnter={() => handleMenuHover('view')}
         >
-          View
+          {t('menu:topLevel.view')}
         </button>
 
         {activeMenu === 'view' && (
@@ -668,10 +769,10 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                 <span className="menu-item-icon" aria-hidden="true">
                   <Sidebar size={14} />
                 </span>
-                <span>Toggle Sidebar</span>
+                <span>{t('menu:view.toggleSidebar')}</span>
               </div>
               <div className="menu-item-right">
-                <span className="menu-shortcut">Ctrl+B</span>
+                {renderShortcut(keymaps['view.toggleSidebar'])}
                 {resolvedHasProjectFolder && sidebarOpen && <Check size={14} className="menu-check-icon" />}
               </div>
             </button>
@@ -686,9 +787,9 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                 <span className="menu-item-icon" aria-hidden="true">
                   <FolderSearch size={14} />
                 </span>
-                <span>Search in Files</span>
+                <span>{t('menu:view.searchInFiles')}</span>
               </div>
-              <span className="menu-shortcut">Ctrl+Shift+F</span>
+              {renderShortcut(keymaps['view.searchInFiles'])}
             </button>
 
             <button
@@ -701,9 +802,9 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                 <span className="menu-item-icon" aria-hidden="true">
                   <ListTree size={14} />
                 </span>
-                <span>Outline</span>
+                <span>{t('menu:view.outline')}</span>
               </div>
-              <span className="menu-shortcut">Alt+7</span>
+              {renderShortcut(keymaps['view.focusOutline'])}
             </button>
 
             <div className="menu-divider" />
@@ -718,7 +819,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                 <span className="menu-item-icon" aria-hidden="true">
                   <Eye size={14} />
                 </span>
-                <span>PDF Preview</span>
+                <span>{t('menu:view.pdfPreview')}</span>
               </div>
               {hasOpenProject && activeTab === 'preview' && <Check size={14} className="menu-check-icon" />}
             </button>
@@ -733,67 +834,142 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                 <span className="menu-item-icon" aria-hidden="true">
                   <AlertTriangle size={14} />
                 </span>
-                <span>Logs &amp; Diagnostics</span>
+                <span>{t('menu:view.logsDiagnostics')}</span>
               </div>
               {hasOpenProject && activeTab === 'diagnostics' && <Check size={14} className="menu-check-icon" />}
             </button>
 
             <div className="menu-divider" />
 
+            {/* PDF Zoom Submenu */}
+            <div
+              className="menu-submenu-wrapper"
+              onMouseEnter={() => setShowPdfZoomSubmenu(true)}
+              onMouseLeave={() => setShowPdfZoomSubmenu(false)}
+            >
+              <button
+                type="button"
+                className={`menu-dropdown-item menu-dropdown-submenu-parent${showPdfZoomSubmenu ? ' is-submenu-open' : ''}`}
+                aria-haspopup="menu"
+                aria-expanded={showPdfZoomSubmenu}
+                onClick={() => setShowPdfZoomSubmenu((prev) => !prev)}
+                onKeyDown={(e) => handleSubmenuParentKeyDown(e, showPdfZoomSubmenu, setShowPdfZoomSubmenu)}
+              >
+                <div className="menu-item-left">
+                  <span className="menu-item-icon" aria-hidden="true">
+                    <ZoomIn size={14} />
+                  </span>
+                  <span>{t('menu:view.pdfZoom')}</span>
+                </div>
+                <ChevronRight size={13} />
+              </button>
+
+              {showPdfZoomSubmenu && (
+                <div
+                  className="menu-submenu"
+                  role="menu"
+                  onKeyDown={(e) => handleSubmenuKeyDown(e, setShowPdfZoomSubmenu)}
+                >
+                  <button
+                    type="button"
+                    className="menu-dropdown-item"
+                    disabled={!hasOpenProject || !resolvedHasPdf}
+                    onClick={() => { onZoomIn(); closeMenu(); }}
+                  >
+                    <div className="menu-item-left">
+                      <span className="menu-item-icon" aria-hidden="true">
+                        <ZoomIn size={14} />
+                      </span>
+                      <span>{t('menu:view.pdfZoomIn')}</span>
+                    </div>
+                    {renderShortcut(keymaps['pdf.zoomIn'])}
+                  </button>
+                  <button
+                    type="button"
+                    className="menu-dropdown-item"
+                    disabled={!hasOpenProject || !resolvedHasPdf}
+                    onClick={() => { onZoomOut(); closeMenu(); }}
+                  >
+                    <div className="menu-item-left">
+                      <span className="menu-item-icon" aria-hidden="true">
+                        <ZoomOut size={14} />
+                      </span>
+                      <span>{t('menu:view.pdfZoomOut')}</span>
+                    </div>
+                    {renderShortcut(keymaps['pdf.zoomOut'])}
+                  </button>
+                  <button
+                    type="button"
+                    className="menu-dropdown-item"
+                    disabled={!hasOpenProject || !resolvedHasPdf}
+                    onClick={() => { onFitWidth?.(); closeMenu(); }}
+                  >
+                    <div className="menu-item-left">
+                      <span className="menu-item-icon" aria-hidden="true">
+                        <Maximize2 size={14} />
+                      </span>
+                      <span>{t('menu:view.fitPdfWidth')}</span>
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    className="menu-dropdown-item"
+                    disabled={!hasOpenProject || !resolvedHasPdf}
+                    onClick={() => { onZoomReset(); closeMenu(); }}
+                  >
+                    <div className="menu-item-left">
+                      <span className="menu-item-icon" aria-hidden="true">
+                        <RotateCcw size={14} />
+                      </span>
+                      <span>{t('menu:view.resetPdfZoom')}</span>
+                    </div>
+                    {renderShortcut(keymaps['pdf.zoomReset'])}
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div className="menu-divider" />
+
+            <div className="menu-section-label">{t('menu:view.uiZoom', { percent: uiZoomPercent })}</div>
             <button
               type="button"
               className="menu-dropdown-item"
-              disabled={!hasOpenProject || !resolvedHasPdf}
-              onClick={() => { onZoomIn(); closeMenu(); }}
+              onClick={() => { onUiZoomIn?.(); closeMenu(); }}
             >
               <div className="menu-item-left">
                 <span className="menu-item-icon" aria-hidden="true">
                   <ZoomIn size={14} />
                 </span>
-                <span>PDF Zoom In</span>
+                <span>{t('menu:view.uiZoomIn')}</span>
               </div>
-              <span className="menu-shortcut">Ctrl++</span>
+              {renderShortcut(keymaps['view.uiZoomIn'])}
             </button>
             <button
               type="button"
               className="menu-dropdown-item"
-              disabled={!hasOpenProject || !resolvedHasPdf}
-              onClick={() => { onZoomOut(); closeMenu(); }}
+              onClick={() => { onUiZoomOut?.(); closeMenu(); }}
             >
               <div className="menu-item-left">
                 <span className="menu-item-icon" aria-hidden="true">
                   <ZoomOut size={14} />
                 </span>
-                <span>PDF Zoom Out</span>
+                <span>{t('menu:view.uiZoomOut')}</span>
               </div>
-              <span className="menu-shortcut">Ctrl+-</span>
+              {renderShortcut(keymaps['view.uiZoomOut'])}
             </button>
             <button
               type="button"
               className="menu-dropdown-item"
-              disabled={!hasOpenProject || !resolvedHasPdf}
-              onClick={() => { onFitWidth?.(); closeMenu(); }}
-            >
-              <div className="menu-item-left">
-                <span className="menu-item-icon" aria-hidden="true">
-                  <Maximize2 size={14} />
-                </span>
-                <span>Fit PDF to Width</span>
-              </div>
-            </button>
-            <button
-              type="button"
-              className="menu-dropdown-item"
-              disabled={!hasOpenProject || !resolvedHasPdf}
-              onClick={() => { onZoomReset(); closeMenu(); }}
+              onClick={() => { onUiZoomReset?.(); closeMenu(); }}
             >
               <div className="menu-item-left">
                 <span className="menu-item-icon" aria-hidden="true">
                   <RotateCcw size={14} />
                 </span>
-                <span>Reset PDF Zoom</span>
+                <span>{t('menu:view.uiZoomReset')}</span>
               </div>
-              <span className="menu-shortcut">Ctrl+0</span>
+              {renderShortcut(keymaps['view.uiZoomReset'])}
             </button>
 
             <div className="menu-divider" />
@@ -807,9 +983,23 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                 <span className="menu-item-icon" aria-hidden="true">
                   <WrapText size={14} />
                 </span>
-                <span>Toggle Word Wrap</span>
+                <span>{t('menu:view.toggleWordWrap')}</span>
               </div>
               {wordWrap && <Check size={14} className="menu-check-icon" />}
+            </button>
+
+            <button
+              type="button"
+              className="menu-dropdown-item"
+              onClick={() => { onOpenSettings?.(); closeMenu(); }}
+            >
+              <div className="menu-item-left">
+                <span className="menu-item-icon" aria-hidden="true">
+                  <SlidersHorizontal size={14} />
+                </span>
+                <span>{t('menu:view.settings')}</span>
+              </div>
+              {renderShortcut(keymaps['view.openSettings'])}
             </button>
 
             <button
@@ -822,9 +1012,9 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                 <span className="menu-item-icon" aria-hidden="true">
                   <Terminal size={14} />
                 </span>
-                <span>Command Palette...</span>
+                <span>{t('menu:view.commandPalette')}</span>
               </div>
-              <span className="menu-shortcut">F1</span>
+              {renderShortcut('F1')}
             </button>
           </div>
         )}
@@ -834,11 +1024,12 @@ export const MenuBar: React.FC<MenuBarProps> = ({
       <div className="menu-item-wrapper">
         <button
           type="button"
+          data-menu-id="tools"
           className={`menu-button ${activeMenu === 'tools' ? 'menu-button-active' : ''}`}
           onClick={() => handleMenuToggle('tools')}
           onMouseEnter={() => handleMenuHover('tools')}
         >
-          Tools
+          {t('menu:topLevel.tools')}
         </button>
 
         {activeMenu === 'tools' && (
@@ -853,7 +1044,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                   <span className="menu-item-icon" aria-hidden="true">
                     <Square size={14} fill="currentColor" />
                   </span>
-                  <span>Stop Compilation</span>
+                  <span>{t('menu:tools.stopCompilation')}</span>
                 </div>
               </button>
             ) : (
@@ -867,9 +1058,9 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                   <span className="menu-item-icon" aria-hidden="true">
                     <Play size={14} fill="currentColor" />
                   </span>
-                  <span>Compile Document</span>
+                  <span>{t('menu:tools.compileDocument')}</span>
                 </div>
-                <span className="menu-shortcut">Ctrl+S</span>
+                {renderShortcut(keymaps['file.saveAndCompile'])}
               </button>
             )}
 
@@ -879,14 +1070,14 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                   <span className="menu-item-icon" aria-hidden="true">
                     <Package size={14} />
                   </span>
-                  <span>Project Resources…</span>
+                  <span>{t('menu:tools.projectResources')}</span>
                 </div>
               </button>
             )}
 
             <div className="menu-divider" />
 
-            <div className="menu-section-label">Active Typesetting Engine</div>
+            <div className="menu-section-label">{t('menu:tools.activeEngineSection')}</div>
             <button
               type="button"
               className={`menu-dropdown-item ${engine === 'latex' ? 'menu-dropdown-item-checked' : ''}`}
@@ -897,7 +1088,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                 <span className="menu-item-icon" aria-hidden="true">
                   <FileText size={14} className="icon-latex" />
                 </span>
-                <span>LaTeX (Tectonic RAM VFS)</span>
+                <span>{t('menu:tools.engineLatex')}</span>
               </div>
               {engine === 'latex' && <Check size={14} className="menu-check-icon" />}
             </button>
@@ -911,69 +1102,10 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                 <span className="menu-item-icon" aria-hidden="true">
                   <FileCode size={14} className="icon-typst" />
                 </span>
-                <span>Typst (Rust Native in-memory)</span>
+                <span>{t('menu:tools.engineTypst')}</span>
               </div>
               {engine === 'typst' && <Check size={14} className="menu-check-icon" />}
             </button>
-          </div>
-        )}
-      </div>
-
-      {/* Theme Menu */}
-      <div className="menu-item-wrapper">
-        <button
-          type="button"
-          className={`menu-button ${activeMenu === 'theme' ? 'menu-button-active' : ''}`}
-          onClick={() => handleMenuToggle('theme')}
-          onMouseEnter={() => handleMenuHover('theme')}
-        >
-          Theme
-        </button>
-
-        {activeMenu === 'theme' && (
-          <div className="menu-dropdown menu-dropdown-themes" role="menu">
-            <div className="menu-section-label">Dark Themes</div>
-            {DARK_THEME_OPTIONS.map((option) => (
-              <button
-                type="button"
-                key={option.id}
-                className={`menu-dropdown-item ${theme === option.id ? 'menu-dropdown-item-checked' : ''}`}
-                onClick={() => { setTheme(option.id); closeMenu(); }}
-                title={option.description}
-              >
-                <div className="menu-item-left">
-                  <span className="theme-swatch-group" aria-hidden="true">
-                    {option.swatches.map((hex, index) => (
-                      <span key={index} className="theme-swatch-dot" style={{ backgroundColor: hex }} />
-                    ))}
-                  </span>
-                  <span>{option.label}</span>
-                </div>
-                {theme === option.id && <Check size={14} className="menu-check-icon" />}
-              </button>
-            ))}
-
-            <div className="menu-divider" />
-            <div className="menu-section-label">Light Themes</div>
-            {LIGHT_THEME_OPTIONS.map((option) => (
-              <button
-                type="button"
-                key={option.id}
-                className={`menu-dropdown-item ${theme === option.id ? 'menu-dropdown-item-checked' : ''}`}
-                onClick={() => { setTheme(option.id); closeMenu(); }}
-                title={option.description}
-              >
-                <div className="menu-item-left">
-                  <span className="theme-swatch-group" aria-hidden="true">
-                    {option.swatches.map((hex, index) => (
-                      <span key={index} className="theme-swatch-dot" style={{ backgroundColor: hex }} />
-                    ))}
-                  </span>
-                  <span>{option.label}</span>
-                </div>
-                {theme === option.id && <Check size={14} className="menu-check-icon" />}
-              </button>
-            ))}
           </div>
         )}
       </div>
@@ -982,11 +1114,12 @@ export const MenuBar: React.FC<MenuBarProps> = ({
       <div className="menu-item-wrapper">
         <button
           type="button"
+          data-menu-id="help"
           className={`menu-button ${activeMenu === 'help' ? 'menu-button-active' : ''}`}
           onClick={() => handleMenuToggle('help')}
           onMouseEnter={() => handleMenuHover('help')}
         >
-          Help
+          {t('menu:topLevel.help')}
         </button>
 
         {activeMenu === 'help' && (
@@ -1000,7 +1133,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                 <span className="menu-item-icon" aria-hidden="true">
                   <ExternalLink size={14} />
                 </span>
-                <span>LaTeX Documentation</span>
+                <span>{t('menu:help.latexDocs')}</span>
               </div>
             </button>
             <button
@@ -1012,19 +1145,44 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                 <span className="menu-item-icon" aria-hidden="true">
                   <ExternalLink size={14} />
                 </span>
-                <span>Typst Documentation</span>
+                <span>{t('menu:help.typstDocs')}</span>
+              </div>
+            </button>
+            <div className="menu-divider" />
+            <button
+              type="button"
+              className="menu-dropdown-item"
+              disabled={!onCheckForUpdates}
+              onClick={() => { onCheckForUpdates?.(); closeMenu(); }}
+            >
+              <div className="menu-item-left">
+                <span className="menu-item-icon" aria-hidden="true">
+                  <RefreshCw size={14} className={isCheckingForUpdates ? 'spin' : undefined} />
+                </span>
+                <span>{t('menu:help.checkUpdates')}</span>
               </div>
             </button>
             <div className="menu-divider" />
             <div className="menu-dropdown-item menu-item-disabled">
               <div className="menu-item-left">
                 <span className="menu-item-icon" aria-hidden="true" />
-                <span>ScienceBatch Studio v0.1.0</span>
+                <span>{t('common:appVersion')}</span>
               </div>
             </div>
           </div>
         )}
       </div>
+
+      <div className="menu-bar-spacer" />
+      <button
+        type="button"
+        className="menu-button menu-bar-settings-btn"
+        onClick={() => { closeMenu(); onOpenSettings?.(); }}
+        title={t('menu:topLevel.settingsTooltip', { shortcut: formatBindingForDisplay(keymaps['view.openSettings']) })}
+        aria-label={t('menu:topLevel.settingsAria')}
+      >
+        <Settings size={14} aria-hidden="true" />
+      </button>
     </div>
   );
 };

@@ -1,5 +1,8 @@
 use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
+#[cfg(target_os = "linux")]
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicU64, Ordering};
 use tauri::command;
 
 use crate::fs::project::{read_dir_recursive, validate_recent_paths as val_recent_paths};
@@ -15,7 +18,7 @@ fn normalize_lexical(path: &Path) -> Result<PathBuf, String> {
             Component::CurDir => {}
             Component::ParentDir => {
                 if !normalized.pop() {
-                    return Err("Path traverses above filesystem root.".to_string());
+                    return Err("files.path_escapes_root: Path traverses above filesystem root.".to_string());
                 }
             }
             Component::Normal(part) => normalized.push(part),
@@ -34,17 +37,17 @@ pub(crate) fn resolve_contained_path(
     target: &str,
 ) -> Result<(PathBuf, PathBuf), String> {
     if project_root.is_empty() || project_root.contains('\0') {
-        return Err("Project root must be non-empty and cannot contain NUL bytes.".to_string());
+        return Err("files.invalid_path: Project root must be non-empty and cannot contain NUL bytes.".to_string());
     }
     if target.is_empty() || target.contains('\0') {
-        return Err("Target path must be non-empty and cannot contain NUL bytes.".to_string());
+        return Err("files.invalid_path: Target path must be non-empty and cannot contain NUL bytes.".to_string());
     }
 
     let root_path = Path::new(project_root);
     let canonical_root = std::fs::canonicalize(root_path)
-        .map_err(|e| format!("Invalid project root '{project_root}': {e}"))?;
+        .map_err(|e| format!("files.invalid_project_root: Invalid project root '{project_root}': {e}"))?;
     if !canonical_root.is_dir() {
-        return Err(format!("Project root is not a directory: '{project_root}'"));
+        return Err(format!("files.invalid_project_root: Project root is not a directory: '{project_root}'"));
     }
 
     let raw_target = Path::new(target);
@@ -60,13 +63,13 @@ pub(crate) fn resolve_contained_path(
     loop {
         if probe.exists() || std::fs::symlink_metadata(&probe).is_ok() {
             let canonical_ancestor = std::fs::canonicalize(&probe)
-                .map_err(|e| format!("Failed to resolve path '{}': {e}", probe.display()))?;
+                .map_err(|e| format!("files.path_resolve_failed: Failed to resolve path '{}': {e}", probe.display()))?;
             let mut resolved = canonical_ancestor;
             for part in tail.iter().rev() {
                 resolved.push(part);
             }
             if !resolved.starts_with(&canonical_root) {
-                return Err(format!("Path '{target}' escapes the project root."));
+                return Err(format!("files.path_escapes_root: Path '{target}' escapes the project root."));
             }
             return Ok((canonical_root, resolved));
         }
@@ -78,7 +81,7 @@ pub(crate) fn resolve_contained_path(
             }
             _ => {
                 return Err(format!(
-                    "Path '{target}' has no existing ancestor inside the project root."
+                    "files.path_no_ancestor: Path '{target}' has no existing ancestor inside the project root."
                 ));
             }
         }
@@ -87,14 +90,14 @@ pub(crate) fn resolve_contained_path(
 
 fn copy_path_recursive(src: &Path, dest: &Path) -> Result<(), String> {
     let meta = std::fs::symlink_metadata(src)
-        .map_err(|e| format!("Failed to inspect '{}': {e}", src.display()))?;
+        .map_err(|e| format!("files.io_failed: Failed to inspect '{}': {e}", src.display()))?;
 
     if meta.file_type().is_symlink() {
         let target_meta = std::fs::metadata(src)
-            .map_err(|e| format!("Failed to follow symlink '{}': {e}", src.display()))?;
+            .map_err(|e| format!("files.io_failed: Failed to follow symlink '{}': {e}", src.display()))?;
         if target_meta.is_dir() {
             return Err(format!(
-                "Cannot recursively duplicate symlinked directory '{}'.",
+                "files.symlink_dir_unsupported: Cannot recursively duplicate symlinked directory '{}'.",
                 src.display()
             ));
         }
@@ -102,26 +105,26 @@ fn copy_path_recursive(src: &Path, dest: &Path) -> Result<(), String> {
 
     if meta.is_dir() {
         std::fs::create_dir_all(dest)
-            .map_err(|e| format!("Failed to create directory '{}': {e}", dest.display()))?;
+            .map_err(|e| format!("files.io_failed: Failed to create directory '{}': {e}", dest.display()))?;
         let entries = std::fs::read_dir(src)
-            .map_err(|e| format!("Failed to read directory '{}': {e}", src.display()))?;
+            .map_err(|e| format!("files.io_failed: Failed to read directory '{}': {e}", src.display()))?;
         for entry in entries {
             let entry = entry
-                .map_err(|e| format!("Failed to read entry in '{}': {e}", src.display()))?;
+                .map_err(|e| format!("files.io_failed: Failed to read entry in '{}': {e}", src.display()))?;
             copy_path_recursive(&entry.path(), &dest.join(entry.file_name()))?;
         }
     } else {
         if let Some(parent) = dest.parent() {
             std::fs::create_dir_all(parent).map_err(|e| {
                 format!(
-                    "Failed to create parent directory '{}': {e}",
+                    "files.io_failed: Failed to create parent directory '{}': {e}",
                     parent.display()
                 )
             })?;
         }
         std::fs::copy(src, dest).map_err(|e| {
             format!(
-                "Failed to copy '{}' to '{}': {e}",
+                "files.io_failed: Failed to copy '{}' to '{}': {e}",
                 src.display(),
                 dest.display()
             )
@@ -135,19 +138,19 @@ pub async fn list_project_files(dir_path: String) -> Result<Vec<FileItem>, Strin
     tokio::task::spawn_blocking(move || {
         let path = Path::new(&dir_path);
         if !path.exists() || !path.is_dir() {
-            return Err(format!("Directory does not exist: {dir_path}"));
+            return Err(format!("files.dir_not_found: Directory does not exist: {dir_path}"));
         }
-        read_dir_recursive(path).map_err(|e| e.to_string())
+        read_dir_recursive(path).map_err(|e| format!("files.io_failed: {e}"))
     })
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(|e| format!("files.task_failed: {e}"))?
 }
 
 #[command]
 pub async fn read_file_content(path: String) -> Result<String, String> {
     tokio::fs::read_to_string(&path)
         .await
-        .map_err(|e| format!("Failed to read file '{path}': {e}"))
+        .map_err(|e| format!("files.io_failed: Failed to read file '{path}': {e}"))
 }
 
 #[command]
@@ -155,12 +158,12 @@ pub async fn existing_file_paths(paths: Vec<String>) -> Result<Vec<String>, Stri
     let mut existing = Vec::new();
     for path in paths {
         if path.is_empty() || path.contains('\0') {
-            return Err("File paths must be non-empty and cannot contain NUL bytes.".to_string());
+            return Err("files.invalid_path: File paths must be non-empty and cannot contain NUL bytes.".to_string());
         }
         match tokio::fs::metadata(&path).await {
             Ok(metadata) if metadata.is_file() => {
                 tokio::fs::File::open(&path).await.map_err(|error| {
-                    format!("Could not check whether file '{path}' is readable: {error}")
+                    format!("files.io_failed: Could not check whether file '{path}' is readable: {error}")
                 })?;
                 existing.push(path);
             }
@@ -168,7 +171,7 @@ pub async fn existing_file_paths(paths: Vec<String>) -> Result<Vec<String>, Stri
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
             Err(error) => {
                 return Err(format!(
-                    "Could not check whether file '{path}' exists: {error}"
+                    "files.io_failed: Could not check whether file '{path}' exists: {error}"
                 ))
             }
         }
@@ -180,31 +183,31 @@ pub async fn existing_file_paths(paths: Vec<String>) -> Result<Vec<String>, Stri
 pub async fn write_file_content(path: String, content: String) -> Result<(), String> {
     tokio::fs::write(&path, &content)
         .await
-        .map_err(|e| format!("Failed to write file '{path}': {e}"))
+        .map_err(|e| format!("files.io_failed: Failed to write file '{path}': {e}"))
 }
 
 #[command]
 pub async fn read_binary_file(path: String) -> Result<Vec<u8>, String> {
     tokio::fs::read(&path)
         .await
-        .map_err(|e| format!("Failed to read binary file '{path}': {e}"))
+        .map_err(|e| format!("files.io_failed: Failed to read binary file '{path}': {e}"))
 }
 
 #[command]
 pub async fn import_file_to_project(src_path: String, dest_dir: String) -> Result<String, String> {
     let src = Path::new(&src_path);
     if !src.exists() || !src.is_file() {
-        return Err(format!("Source file does not exist: {src_path}"));
+        return Err(format!("files.file_not_found: Source file does not exist: {src_path}"));
     }
     let file_name = match src.file_name() {
         Some(name) => name,
-        None => return Err("Invalid file name".into()),
+        None => return Err("files.invalid_path: Invalid file name".into()),
     };
     let dest = Path::new(&dest_dir).join(file_name);
 
     tokio::fs::copy(&src, &dest)
         .await
-        .map_err(|e| format!("Failed to copy file '{src_path}' to '{dest:?}': {e}"))?;
+        .map_err(|e| format!("files.io_failed: Failed to copy file '{src_path}' to '{dest:?}': {e}"))?;
 
     Ok(dest.to_string_lossy().to_string())
 }
@@ -226,21 +229,21 @@ pub async fn create_project_folder(
             .any(|character| matches!(character, '/' | '\\' | '\0') || character.is_control())
     {
         return Err(
-            "Project name must be a single safe folder name of at most 100 characters.".into(),
+            "files.invalid_project_name: Project name must be a single safe folder name of at most 100 characters.".into(),
         );
     }
     let normalized_engine = engine.to_ascii_lowercase();
     let is_typst = match normalized_engine.as_str() {
         "typst" => true,
         "latex" => false,
-        _ => return Err("Engine must be latex or typst.".into()),
+        _ => return Err("files.invalid_engine: Engine must be latex or typst.".into()),
     };
     let project_path = Path::new(&parent_dir).join(&project_name);
     tokio::fs::create_dir(&project_path).await.map_err(|e| {
         if e.kind() == std::io::ErrorKind::AlreadyExists {
-            format!("Project folder already exists: {}", project_path.display())
+            format!("files.project_exists: Project folder already exists: {}", project_path.display())
         } else {
-            format!("Failed to create project folder: {e}")
+            format!("files.io_failed: Failed to create project folder: {e}")
         }
     })?;
 
@@ -258,7 +261,7 @@ pub async fn create_project_folder(
         let assets_dir = project_path.join("assets");
         tokio::fs::create_dir(&assets_dir)
             .await
-            .map_err(|error| format!("Failed to create template assets folder: {error}"))?;
+            .map_err(|error| format!("files.io_failed: Failed to create template assets folder: {error}"))?;
         create_new_file(
             &assets_dir.join("sample.png"),
             crate::compiler::embedded::SAMPLE_PNG,
@@ -277,7 +280,7 @@ pub async fn create_project_folder(
             "createdAt": format!("{:?}", std::time::SystemTime::now())
         });
         let config_bytes = serde_json::to_vec_pretty(&config_json)
-            .map_err(|error| format!("Failed to encode project configuration: {error}"))?;
+            .map_err(|error| format!("files.io_failed: Failed to encode project configuration: {error}"))?;
         create_new_file(&project_path.join(".sciencebatch.json"), &config_bytes).await?;
         Ok::<(), String>(())
     }
@@ -298,13 +301,13 @@ async fn create_new_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
         .create_new(true)
         .open(path)
         .await
-        .map_err(|error| format!("Failed to create '{}': {error}", path.display()))?;
+        .map_err(|error| format!("files.io_failed: Failed to create '{}': {error}", path.display()))?;
     file.write_all(bytes)
         .await
-        .map_err(|error| format!("Failed to write '{}': {error}", path.display()))?;
+        .map_err(|error| format!("files.io_failed: Failed to write '{}': {error}", path.display()))?;
     file.flush()
         .await
-        .map_err(|error| format!("Failed to flush '{}': {error}", path.display()))
+        .map_err(|error| format!("files.io_failed: Failed to flush '{}': {error}", path.display()))
 }
 
 /// Creates a new empty file inside `project_root`, creating missing parent directories.
@@ -312,12 +315,12 @@ async fn create_new_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
 pub async fn create_project_file(project_root: String, path: String) -> Result<(), String> {
     let (canonical_root, resolved) = resolve_contained_path(&project_root, &path)?;
     if resolved == canonical_root {
-        return Err("Cannot create a file at the project root path.".to_string());
+        return Err("files.cannot_modify_root: Cannot create a file at the project root path.".to_string());
     }
     if let Some(parent) = resolved.parent() {
         tokio::fs::create_dir_all(parent).await.map_err(|e| {
             format!(
-                "Failed to create parent directories for '{}': {e}",
+                "files.io_failed: Failed to create parent directories for '{}': {e}",
                 resolved.display()
             )
         })?;
@@ -329,9 +332,9 @@ pub async fn create_project_file(project_root: String, path: String) -> Result<(
         .await
         .map_err(|e| {
             if e.kind() == std::io::ErrorKind::AlreadyExists {
-                format!("File already exists: '{}'", resolved.display())
+                format!("files.already_exists: File already exists: '{}'", resolved.display())
             } else {
-                format!("Failed to create file '{}': {e}", resolved.display())
+                format!("files.io_failed: Failed to create file '{}': {e}", resolved.display())
             }
         })?;
     Ok(())
@@ -344,14 +347,14 @@ pub async fn create_project_directory(project_root: String, path: String) -> Res
     if let Ok(meta) = tokio::fs::symlink_metadata(&resolved).await {
         if !meta.is_dir() {
             return Err(format!(
-                "Cannot create directory '{}': a file already exists at that path.",
+                "files.file_exists_at_path: Cannot create directory '{}': a file already exists at that path.",
                 resolved.display()
             ));
         }
     }
     tokio::fs::create_dir_all(&resolved)
         .await
-        .map_err(|e| format!("Failed to create directory '{}': {e}", resolved.display()))?;
+        .map_err(|e| format!("files.io_failed: Failed to create directory '{}': {e}", resolved.display()))?;
     Ok(())
 }
 
@@ -365,24 +368,24 @@ pub async fn rename_project_path(
     let (canonical_root, resolved_old) = resolve_contained_path(&project_root, &old_path)?;
     let (_, resolved_new) = resolve_contained_path(&project_root, &new_path)?;
     if resolved_old == canonical_root || resolved_new == canonical_root {
-        return Err("Cannot rename or overwrite the project root directory.".to_string());
+        return Err("files.cannot_modify_root: Cannot rename or overwrite the project root directory.".to_string());
     }
     let old_meta = tokio::fs::symlink_metadata(&resolved_old)
         .await
-        .map_err(|_| format!("Source path does not exist: '{}'", resolved_old.display()))?;
+        .map_err(|_| format!("files.not_found: Source path does not exist: '{}'", resolved_old.display()))?;
     if tokio::fs::symlink_metadata(&resolved_new).await.is_ok() {
         return Err(format!(
-            "Destination path already exists: '{}'",
+            "files.already_exists: Destination path already exists: '{}'",
             resolved_new.display()
         ));
     }
     if old_meta.is_dir() && resolved_new.starts_with(&resolved_old) {
-        return Err("Cannot move a directory into a subdirectory of itself.".to_string());
+        return Err("files.move_into_self: Cannot move a directory into a subdirectory of itself.".to_string());
     }
     if let Some(parent) = resolved_new.parent() {
         tokio::fs::create_dir_all(parent).await.map_err(|e| {
             format!(
-                "Failed to create parent directory for '{}': {e}",
+                "files.io_failed: Failed to create parent directory for '{}': {e}",
                 resolved_new.display()
             )
         })?;
@@ -391,7 +394,7 @@ pub async fn rename_project_path(
         .await
         .map_err(|e| {
             format!(
-                "Failed to rename '{}' to '{}': {e}",
+                "files.io_failed: Failed to rename '{}' to '{}': {e}",
                 resolved_old.display(),
                 resolved_new.display()
             )
@@ -404,17 +407,17 @@ pub async fn rename_project_path(
 pub async fn delete_project_path(project_root: String, path: String) -> Result<(), String> {
     let (canonical_root, resolved) = resolve_contained_path(&project_root, &path)?;
     if resolved == canonical_root {
-        return Err("Cannot delete the project root directory.".to_string());
+        return Err("files.cannot_delete_root: Cannot delete the project root directory.".to_string());
     }
     if tokio::fs::symlink_metadata(&resolved).await.is_err() {
-        return Err(format!("Path does not exist: '{}'", resolved.display()));
+        return Err(format!("files.not_found: Path does not exist: '{}'", resolved.display()));
     }
     tokio::task::spawn_blocking(move || {
         trash::delete(&resolved)
-            .map_err(|e| format!("Failed to move '{}' to trash: {e}", resolved.display()))
+            .map_err(|e| format!("files.trash_failed: Failed to move '{}' to trash: {e}", resolved.display()))
     })
     .await
-    .map_err(|e| format!("Trash task failed: {e}"))?
+    .map_err(|e| format!("files.task_failed: Trash task failed: {e}"))?
 }
 
 /// Duplicates a file or directory recursively within `project_root`.
@@ -427,23 +430,23 @@ pub async fn duplicate_project_path(
     let (canonical_root, resolved_src) = resolve_contained_path(&project_root, &src_path)?;
     let (_, resolved_dest) = resolve_contained_path(&project_root, &dest_path)?;
     if resolved_src == canonical_root || resolved_dest == canonical_root {
-        return Err("Cannot duplicate or overwrite the project root directory.".to_string());
+        return Err("files.cannot_modify_root: Cannot duplicate or overwrite the project root directory.".to_string());
     }
     let src_meta = tokio::fs::symlink_metadata(&resolved_src)
         .await
-        .map_err(|_| format!("Source path does not exist: '{}'", resolved_src.display()))?;
+        .map_err(|_| format!("files.not_found: Source path does not exist: '{}'", resolved_src.display()))?;
     if tokio::fs::symlink_metadata(&resolved_dest).await.is_ok() {
         return Err(format!(
-            "Destination path already exists: '{}'",
+            "files.already_exists: Destination path already exists: '{}'",
             resolved_dest.display()
         ));
     }
     if src_meta.is_dir() && resolved_dest.starts_with(&resolved_src) {
-        return Err("Cannot duplicate a directory into a subdirectory of itself.".to_string());
+        return Err("files.copy_into_self: Cannot duplicate a directory into a subdirectory of itself.".to_string());
     }
     tokio::task::spawn_blocking(move || copy_path_recursive(&resolved_src, &resolved_dest))
         .await
-        .map_err(|e| format!("Duplicate task failed: {e}"))?
+        .map_err(|e| format!("files.task_failed: Duplicate task failed: {e}"))?
 }
 
 #[cfg(target_os = "linux")]
@@ -463,27 +466,74 @@ fn encode_file_uri(path: &Path) -> String {
     encoded
 }
 
+const ALLOWED_EXPORT_OPEN_EXTENSIONS: &[&str] = &["pdf", "docx", "zip"];
+
+fn normalize_os_launch_path(path: &Path) -> String {
+    let raw = path.to_string_lossy();
+    if let Some(unc) = raw.strip_prefix(r"\\?\UNC\") {
+        return format!(r"\\{unc}");
+    }
+    if let Some(stripped) = raw.strip_prefix(r"\\?\") {
+        return stripped.to_string();
+    }
+    raw.into_owned()
+}
+
+fn validate_exported_file_path(path: &str) -> Result<PathBuf, String> {
+    if path.trim().is_empty() || path.contains('\0') {
+        return Err(
+            "files.empty_path: Path must be non-empty and cannot contain NUL bytes.".to_string(),
+        );
+    }
+
+    let target = Path::new(path);
+    if !target.exists() {
+        return Err(format!("files.path_not_found: Path does not exist: '{path}'"));
+    }
+    if !target.is_file() {
+        return Err(format!(
+            "files.not_a_file: Path is not a regular file: '{path}'"
+        ));
+    }
+
+    let ext = target
+        .extension()
+        .and_then(|value| value.to_str())
+        .map(|value| value.to_ascii_lowercase())
+        .unwrap_or_default();
+
+    if !ALLOWED_EXPORT_OPEN_EXTENSIONS.contains(&ext.as_str()) {
+        return Err(format!(
+            "files.unsupported_file_type: Opening '.{ext}' files is not supported by this command."
+        ));
+    }
+
+    Ok(std::fs::canonicalize(target).unwrap_or_else(|_| target.to_path_buf()))
+}
+
 /// Reveals and selects a file or directory in the operating system's file manager.
 #[command]
 pub async fn reveal_in_file_manager(path: String) -> Result<(), String> {
     if path.is_empty() || path.contains('\0') {
-        return Err("Path must be non-empty and cannot contain NUL bytes.".to_string());
+        return Err("files.invalid_path: Path must be non-empty and cannot contain NUL bytes.".to_string());
     }
 
     tokio::task::spawn_blocking(move || {
         let target = Path::new(&path);
         if !target.exists() {
-            return Err(format!("Path does not exist: '{path}'"));
+            return Err(format!("files.not_found: Path does not exist: '{path}'"));
         }
         let canonical = std::fs::canonicalize(target).unwrap_or_else(|_| target.to_path_buf());
-        let path_str = canonical.to_string_lossy().to_string();
+        let path_str = normalize_os_launch_path(&canonical);
 
         #[cfg(target_os = "windows")]
         {
+            use std::os::windows::process::CommandExt;
+
             std::process::Command::new("explorer")
-                .arg(format!("/select,{path_str}"))
+                .raw_arg(format!("/select,\"{}\"", path_str.replace('"', "\"\"")))
                 .spawn()
-                .map_err(|e| format!("Failed to reveal '{path_str}' in Explorer: {e}"))?;
+                .map_err(|e| format!("files.reveal_failed: Failed to reveal '{path_str}' in Explorer: {e}"))?;
             return Ok(());
         }
 
@@ -492,16 +542,18 @@ pub async fn reveal_in_file_manager(path: String) -> Result<(), String> {
             std::process::Command::new("open")
                 .args(["-R", &path_str])
                 .spawn()
-                .map_err(|e| format!("Failed to reveal '{path_str}' in Finder: {e}"))?;
+                .map_err(|e| format!("files.reveal_failed: Failed to reveal '{path_str}' in Finder: {e}"))?;
             return Ok(());
         }
 
         #[cfg(target_os = "linux")]
         {
             let file_uri = encode_file_uri(&canonical);
-            let dbus_spawn = std::process::Command::new("dbus-send")
+            let dbus_ok = std::process::Command::new("dbus-send")
                 .args([
                     "--session",
+                    "--print-reply",
+                    "--reply-timeout=3000",
                     "--dest=org.freedesktop.FileManager1",
                     "--type=method_call",
                     "/org/freedesktop/FileManager1",
@@ -509,9 +561,11 @@ pub async fn reveal_in_file_manager(path: String) -> Result<(), String> {
                     &format!("array:string:{file_uri}"),
                     "string:",
                 ])
-                .spawn();
+                .output()
+                .map(|output| output.status.success())
+                .unwrap_or(false);
 
-            if dbus_spawn.is_ok() {
+            if dbus_ok {
                 return Ok(());
             }
 
@@ -521,7 +575,7 @@ pub async fn reveal_in_file_manager(path: String) -> Result<(), String> {
                 canonical.parent().unwrap_or(canonical.as_path())
             };
             open::that_detached(fallback_target)
-                .map_err(|e| format!("Failed to open file manager for '{path_str}': {e}"))?;
+                .map_err(|e| format!("files.reveal_failed: Failed to open file manager for '{path_str}': {e}"))?;
             return Ok(());
         }
 
@@ -533,12 +587,26 @@ pub async fn reveal_in_file_manager(path: String) -> Result<(), String> {
                 canonical.parent().unwrap_or(canonical.as_path())
             };
             open::that_detached(fallback_target)
-                .map_err(|e| format!("Failed to open file manager for '{path_str}': {e}"))?;
+                .map_err(|e| format!("files.reveal_failed: Failed to open file manager for '{path_str}': {e}"))?;
             Ok(())
         }
     })
     .await
-    .map_err(|e| format!("Reveal task failed: {e}"))?
+    .map_err(|e| format!("files.task_failed: Reveal task failed: {e}"))?
+}
+
+/// Opens an exported PDF, DOCX, or ZIP file with the OS default application.
+#[command]
+pub async fn open_exported_file(path: String) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || {
+        let canonical = validate_exported_file_path(&path)?;
+        let launch_path = normalize_os_launch_path(&canonical);
+        open::that_detached(&launch_path).map_err(|e| {
+            format!("files.open_file_failed: Failed to open '{launch_path}': {e}")
+        })
+    })
+    .await
+    .map_err(|e| format!("files.task_failed: Open file task failed: {e}"))?
 }
 
 #[command]
@@ -555,49 +623,74 @@ pub fn open_external_url(url: String) -> Result<(), String> {
         || trimmed.starts_with("mailto:")
     {
         open::that_detached(trimmed)
-            .map_err(|err| format!("Failed to launch system browser: {err}"))?;
+            .map_err(|err| format!("files.open_url_failed: Failed to launch system browser: {err}"))?;
         Ok(())
     } else {
-        Err(format!("Unsupported or unsafe URL protocol: {trimmed}"))
+        Err(format!("files.unsafe_url: Unsupported or unsafe URL protocol: {trimmed}"))
     }
 }
 
-/// Programmatically resets webview zoom factor to 1.0 and neutralizes pinch zoom gestures on Linux
+const MIN_WEBVIEW_ZOOM: f64 = 0.75;
+const MAX_WEBVIEW_ZOOM: f64 = 1.75;
+static TARGET_WEBVIEW_ZOOM_BITS: AtomicU64 = AtomicU64::new(0x3ff0_0000_0000_0000); // 1.0_f64.to_bits()
+#[cfg(target_os = "linux")]
+static LINUX_ZOOM_GUARD_INSTALLED: AtomicBool = AtomicBool::new(false);
+
+/// Clamps the requested webview zoom factor to `[0.75, 1.75]`, falling back to `1.0` for non-finite inputs.
+pub fn clamp_webview_zoom(zoom: f64) -> f64 {
+    if !zoom.is_finite() {
+        return 1.0;
+    }
+    zoom.clamp(MIN_WEBVIEW_ZOOM, MAX_WEBVIEW_ZOOM)
+}
+
+/// Programmatically sets webview zoom factor (clamped to `[0.75, 1.75]`) and installs the Linux pinch-zoom guard once.
 #[command]
-pub fn reset_webview_zoom(window: tauri::WebviewWindow) -> Result<(), String> {
-    let _ = window.set_zoom(1.0);
+pub fn set_webview_zoom(window: tauri::WebviewWindow, zoom: f64) -> Result<f64, String> {
+    let clamped = clamp_webview_zoom(zoom);
+    TARGET_WEBVIEW_ZOOM_BITS.store(clamped.to_bits(), Ordering::SeqCst);
+    let _ = window.set_zoom(clamped);
     #[cfg(target_os = "linux")]
     {
         use glib::prelude::ObjectExt;
         use glib::ObjectType;
         use webkit2gtk::WebViewExt;
-        let _ = window.with_webview(|wv| {
+        let _ = window.with_webview(move |wv| {
             let webview = wv.inner();
-            webview.set_zoom_level(1.0);
-            webview.connect_zoom_level_notify(|wv| {
-                if (wv.zoom_level() - 1.0).abs() > 0.001 {
-                    wv.set_zoom_level(1.0);
-                }
-            });
-            unsafe {
-                if let Some(gesture) =
-                    webview.data::<glib::gobject_ffi::GObject>("wk-view-zoom-gesture")
-                {
-                    glib::gobject_ffi::g_signal_handlers_block_matched(
-                        gesture.as_ptr().cast(),
-                        glib::gobject_ffi::G_SIGNAL_MATCH_DATA,
-                        0,
-                        0,
-                        std::ptr::null_mut(),
-                        std::ptr::null_mut(),
-                        webview.as_ptr().cast(),
-                    );
-                    glib::gobject_ffi::g_signal_handlers_destroy(gesture.as_ptr().cast());
+            webview.set_zoom_level(clamped);
+            if !LINUX_ZOOM_GUARD_INSTALLED.swap(true, Ordering::SeqCst) {
+                webview.connect_zoom_level_notify(|wv| {
+                    let target = f64::from_bits(TARGET_WEBVIEW_ZOOM_BITS.load(Ordering::SeqCst));
+                    if (wv.zoom_level() - target).abs() > 0.001 {
+                        wv.set_zoom_level(target);
+                    }
+                });
+                unsafe {
+                    if let Some(gesture) =
+                        webview.data::<glib::gobject_ffi::GObject>("wk-view-zoom-gesture")
+                    {
+                        glib::gobject_ffi::g_signal_handlers_block_matched(
+                            gesture.as_ptr().cast(),
+                            glib::gobject_ffi::G_SIGNAL_MATCH_DATA,
+                            0,
+                            0,
+                            std::ptr::null_mut(),
+                            std::ptr::null_mut(),
+                            webview.as_ptr().cast(),
+                        );
+                        glib::gobject_ffi::g_signal_handlers_destroy(gesture.as_ptr().cast());
+                    }
                 }
             }
         });
     }
-    Ok(())
+    Ok(clamped)
+}
+
+/// Programmatically resets webview zoom factor to 1.0 and neutralizes pinch zoom gestures on Linux
+#[command]
+pub fn reset_webview_zoom(window: tauri::WebviewWindow) -> Result<(), String> {
+    set_webview_zoom(window, 1.0).map(|_| ())
 }
 
 #[cfg(test)]
@@ -829,5 +922,84 @@ mod tests {
         )
         .await
         .is_err());
+    }
+
+    #[test]
+    fn clamp_webview_zoom_bounds_and_non_finite_values() {
+        use super::clamp_webview_zoom;
+
+        assert_eq!(clamp_webview_zoom(f64::NAN), 1.0);
+        assert_eq!(clamp_webview_zoom(f64::INFINITY), 1.0);
+        assert_eq!(clamp_webview_zoom(f64::NEG_INFINITY), 1.0);
+        assert_eq!(clamp_webview_zoom(0.5), 0.75);
+        assert_eq!(clamp_webview_zoom(2.5), 1.75);
+        assert_eq!(clamp_webview_zoom(1.25), 1.25);
+    }
+
+    #[test]
+    fn normalize_os_launch_path_strips_windows_verbatim_prefixes() {
+        use super::normalize_os_launch_path;
+        use std::path::Path;
+
+        assert_eq!(
+            normalize_os_launch_path(Path::new(r"\\?\C:\Users\Docs\a.docx")),
+            r"C:\Users\Docs\a.docx"
+        );
+        assert_eq!(
+            normalize_os_launch_path(Path::new(r"\\?\UNC\server\share\a.pdf")),
+            r"\\server\share\a.pdf"
+        );
+        assert_eq!(
+            normalize_os_launch_path(Path::new("/home/user/a.pdf")),
+            "/home/user/a.pdf"
+        );
+    }
+
+    #[test]
+    fn validate_exported_file_path_allows_exports_and_rejects_unsafe_or_missing_targets() {
+        use super::validate_exported_file_path;
+
+        let dir = tempfile::tempdir().unwrap();
+        let pdf_path = dir.path().join("paper.pdf");
+        let docx_path = dir.path().join("paper.DOCX");
+        let zip_path = dir.path().join("bundle.zip");
+        let sh_path = dir.path().join("run.sh");
+        let exe_path = dir.path().join("app.exe");
+        let subdir = dir.path().join("nested");
+
+        std::fs::write(&pdf_path, b"%PDF").unwrap();
+        std::fs::write(&docx_path, b"PK").unwrap();
+        std::fs::write(&zip_path, b"PK").unwrap();
+        std::fs::write(&sh_path, b"#!/bin/sh").unwrap();
+        std::fs::write(&exe_path, b"MZ").unwrap();
+        std::fs::create_dir(&subdir).unwrap();
+
+        assert!(validate_exported_file_path(pdf_path.to_str().unwrap()).is_ok());
+        assert!(validate_exported_file_path(docx_path.to_str().unwrap()).is_ok());
+        assert!(validate_exported_file_path(zip_path.to_str().unwrap()).is_ok());
+
+        assert!(validate_exported_file_path("")
+            .unwrap_err()
+            .starts_with("files.empty_path:"));
+        assert!(validate_exported_file_path("   ")
+            .unwrap_err()
+            .starts_with("files.empty_path:"));
+        assert!(validate_exported_file_path("bad\0path.pdf")
+            .unwrap_err()
+            .starts_with("files.empty_path:"));
+        assert!(validate_exported_file_path(
+            dir.path().join("missing.pdf").to_str().unwrap()
+        )
+        .unwrap_err()
+        .starts_with("files.path_not_found:"));
+        assert!(validate_exported_file_path(subdir.to_str().unwrap())
+            .unwrap_err()
+            .starts_with("files.not_a_file:"));
+        assert!(validate_exported_file_path(sh_path.to_str().unwrap())
+            .unwrap_err()
+            .starts_with("files.unsupported_file_type:"));
+        assert!(validate_exported_file_path(exe_path.to_str().unwrap())
+            .unwrap_err()
+            .starts_with("files.unsupported_file_type:"));
     }
 }

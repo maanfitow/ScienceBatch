@@ -1,0 +1,14 @@
+Pandoc Binary Redistribution Notice
+==================================
+
+Component: Pandoc 3.14
+Copyright: (C) 2006-2026 John MacFarlane and contributors
+License:   GNU General Public License v2.0 or later (GPL-2.0-or-later)
+License text: See PANDOC-GPL-2.0.txt in this directory.
+Upstream source code: https://github.com/jgm/pandoc/releases/tag/3.14
+
+Aggregate Distribution Notice:
+ScienceBatch is licensed under the Apache License, Version 2.0.
+Pandoc is distributed and/or downloaded separately and invoked strictly as an
+independent command-line executable ("aggregate") via subprocess execution.
+ScienceBatch does not link against Pandoc libraries or modify Pandoc source code.

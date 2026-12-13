@@ -1,4 +1,6 @@
-import React, { useRef, useEffect, useLayoutEffect, useCallback, useState } from 'react';
+import React, { useRef, useEffect, useLayoutEffect, useCallback, useState, useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
+import '../editor/monacoSetup';
 import Editor, { OnMount, BeforeMount } from '@monaco-editor/react';
 import type * as monacoType from 'monaco-editor';
 import type { Monaco } from '@monaco-editor/react';
@@ -12,12 +14,54 @@ import { registerTypstCompletion } from '../editor/typstCompletion';
 import { registerBibtexLanguage } from '../editor/bibtexLanguage';
 import { useTheme, registerMonacoCustomThemes } from '../themes/ThemeContext';
 import { DiagnosticItem } from '../types';
+import {
+  CURSOR_PREFERENCES_CHANGED_EVENT,
+  EDITOR_PREFERENCES_CHANGED_EVENT,
+  clampEditorFontSize,
+  clampEditorLetterSpacing,
+  clampEditorLineHeight,
+  isCursorBlinkingStyle,
+  isCursorStyle,
+  isEditorFontWeight,
+  isEditorTabSize,
+  readStoredCursorBlinking,
+  readStoredCursorStyle,
+  readStoredFontFamily,
+  readStoredFontLigatures,
+  readStoredFontSize,
+  readStoredFontWeight,
+  readStoredLetterSpacing,
+  readStoredLineHeight,
+  readStoredTabSize,
+  resolveEditorFontFamily,
+  type CursorBlinkingStyle,
+  type CursorStyle,
+  type EditorFontWeight,
+  type EditorPreferences,
+  type EditorTabSize,
+} from '../types/editor';
+import {
+  type EditorAutoClosingMode,
+  type EditorLineNumbersMode,
+  type EditorRenderWhitespaceMode,
+  type EditorSmoothCaretMode,
+  type KeymapSettings,
+} from '../types/settings';
+import {
+  DEFAULT_KEYMAPS,
+  KEYMAP_DEFINITIONS,
+  toMonacoKeybinding,
+  type KeymapActionId,
+} from '../settings/keymaps';
 import type { WritingEditorBridge, WritingEditorState, WritingLanguage } from '../types/writing';
+
+export type { CursorBlinkingStyle, CursorStyle, EditorFontWeight, EditorTabSize };
 import type { AutomationEditorBridge } from '../types/automation';
 import { createWritingEditorBridge } from '../editor/writingBridge';
 import { createWorkspaceAutomationBridge } from '../editor/workspaceAutomationBridge';
 import { getWritingSymbolAdapter } from '../editor/writing/adapters';
 import { registerEditorClipboardCopy } from '../editor/editorClipboard';
+import i18n from '../i18n';
 
 const LARGE_DOCUMENT_INTERACTIVE_LIMIT = 1024 * 1024;
 
@@ -49,7 +93,7 @@ function buildWritingEditorState({
       language,
       editable: eligibleLanguage !== null && !readOnly && !hasMultipleSelections,
       available: false,
-      reason: 'Writing tools are unavailable for documents larger than 1 MiB.',
+      reason: i18n.t('writing:editorState.largeDocument'),
       source: '',
       cursorOffset: 0,
       canAddPackages: false,
@@ -57,14 +101,14 @@ function buildWritingEditorState({
   }
   const context = eligibleLanguage
     ? getWritingSymbolAdapter(eligibleLanguage).classifyContext(source, cursorOffset)
-    : { context: 'blocked' as const, reason: 'Writing tools are available only in editable LaTeX or Typst source files.' };
+    : { context: 'blocked' as const, reason: i18n.t('writing:editorState.editableSourceRequired') };
   const editable = eligibleLanguage !== null && !readOnly && !hasMultipleSelections;
   const available = editable && context.context !== 'blocked';
   return {
     language,
     editable,
     available,
-    reason: available ? '' : readOnly ? 'The editor is temporarily read-only.' : hasMultipleSelections ? 'Writing tools support one selection at a time.' : context.reason || 'Writing tools are available only in a supported source context.',
+    reason: available ? '' : readOnly ? i18n.t('writing:editorState.readOnly') : hasMultipleSelections ? i18n.t('writing:editorState.singleSelectionOnly') : context.reason || i18n.t('writing:editorState.supportedContextRequired'),
     source,
     cursorOffset,
     canAddPackages: canAddPackages && eligibleLanguage === 'latex' && !readOnly,
@@ -91,6 +135,23 @@ interface EditorViewProps {
   onCursorLineChange?: (line: number) => void;
   getDocumentRevision?: (documentId: string) => number;
   wordWrap?: boolean;
+  cursorBlinking?: CursorBlinkingStyle;
+  cursorStyle?: CursorStyle;
+  fontFamily?: string;
+  fontSize?: number;
+  lineHeight?: number;
+  letterSpacing?: number;
+  fontLigatures?: boolean;
+  fontWeight?: EditorFontWeight;
+  tabSize?: EditorTabSize;
+  minimap?: boolean;
+  lineNumbers?: EditorLineNumbersMode;
+  renderWhitespace?: EditorRenderWhitespaceMode;
+  bracketPairColorization?: boolean;
+  autoClosingBrackets?: EditorAutoClosingMode;
+  smoothScrolling?: boolean;
+  cursorSmoothCaretAnimation?: EditorSmoothCaretMode;
+  keymaps?: KeymapSettings;
 }
 
 export const EditorView: React.FC<EditorViewProps> = ({
@@ -113,11 +174,31 @@ export const EditorView: React.FC<EditorViewProps> = ({
   onCursorLineChange,
   getDocumentRevision,
   wordWrap,
+  cursorBlinking,
+  cursorStyle,
+  fontFamily,
+  fontSize: fontSizeProp,
+  lineHeight,
+  letterSpacing,
+  fontLigatures,
+  fontWeight,
+  tabSize,
+  minimap: minimapProp,
+  lineNumbers: lineNumbersProp,
+  renderWhitespace,
+  bracketPairColorization,
+  autoClosingBrackets,
+  smoothScrolling,
+  cursorSmoothCaretAnimation,
+  keymaps,
 }) => {
   const { monacoTheme } = useTheme();
+  const { i18n: reactI18n } = useTranslation('writing');
+  const activeLanguage = reactI18n.language;
   const editorContainerRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<monacoType.editor.IStandaloneCodeEditor | null>(null);
   const monacoRef = useRef<Monaco | null>(null);
+  const [isEditorMounted, setIsEditorMounted] = useState(false);
   const modelUrisRef = useRef<Map<string, monacoType.Uri>>(new Map());
   const lintTimerRef = useRef<number | null>(null);
   const previousValueRef = useRef(value);
@@ -142,7 +223,7 @@ export const EditorView: React.FC<EditorViewProps> = ({
   const latestJumpRequestRef = useRef(jumpRequest);
   latestJumpRequestRef.current = jumpRequest;
   const writingListenersRef = useRef<monacoType.IDisposable[]>([]);
-  const writingStateRef = useRef<WritingEditorState>({ language: engine, editable: false, available: false, reason: 'Writing tools are unavailable.', source: value, cursorOffset: 0, canAddPackages: false });
+  const writingStateRef = useRef<WritingEditorState>({ language: engine, editable: false, available: false, reason: i18n.t('writing:editorState.unavailable'), source: value, cursorOffset: 0, canAddPackages: false });
   const writingPropsRef = useRef({ engine, activeFilePath, canAddPackages, onWritingBridgeChange, onAutomationBridgeChange, onCursorLineChange, getDocumentRevision, documentId, isScratchpad });
   const writingContextKey = `${engine}\u0000${documentId}\u0000${activeFilePath ?? ''}\u0000${isScratchpad}\u0000${readOnly}`;
   const writingContextKeyRef = useRef(writingContextKey);
@@ -166,45 +247,21 @@ export const EditorView: React.FC<EditorViewProps> = ({
   const cloneViewState = (state: monacoType.editor.ICodeEditorViewState | null) => state ? structuredClone(state) : null;
   const editorModelPath = activeFilePath || `inmemory://sciencebatch/document/${encodeURIComponent(documentId)}`;
 
-  // Active section tracking (requires explicit click-to-activate)
-  const [isEditorActive, setIsEditorActive] = useState<boolean>(false);
-  const isEditorActiveRef = useRef<boolean>(false);
-
-  useEffect(() => {
-    isEditorActiveRef.current = isEditorActive;
-  }, [isEditorActive]);
-
-  useEffect(() => {
-    const handleGlobalMouseDown = (e: MouseEvent) => {
-      if (editorContainerRef.current && editorContainerRef.current.contains(e.target as Node)) {
-        setIsEditorActive(true);
-      } else {
-        setIsEditorActive(false);
-      }
-    };
-
-    window.addEventListener('mousedown', handleGlobalMouseDown);
-    return () => {
-      window.removeEventListener('mousedown', handleGlobalMouseDown);
-    };
-  }, []);
-
-  // Bounded code font size state (10px to 28px, default 14px)
-  const [fontSize, setFontSize] = useState<number>(() => {
-    const saved = localStorage.getItem('sciencebatch:editor-font-size');
-    if (saved) {
-      const parsed = parseInt(saved, 10);
-      if (!isNaN(parsed) && parsed >= 10 && parsed <= 28) {
-        return parsed;
-      }
-    }
-    return 14;
-  });
+  // Bounded code font size state
+  const [storedFontSize, setStoredFontSize] = useState<number>(readStoredFontSize);
+  const [storedFontFamily, setStoredFontFamily] = useState<string>(readStoredFontFamily);
+  const [storedLineHeight, setStoredLineHeight] = useState<number>(readStoredLineHeight);
+  const [storedLetterSpacing, setStoredLetterSpacing] = useState<number>(readStoredLetterSpacing);
+  const [storedFontLigatures, setStoredFontLigatures] = useState<boolean>(readStoredFontLigatures);
+  const [storedFontWeight, setStoredFontWeight] = useState<EditorFontWeight>(readStoredFontWeight);
+  const [storedTabSize, setStoredTabSize] = useState<EditorTabSize>(readStoredTabSize);
 
   const [storedWordWrap, setStoredWordWrap] = useState<boolean>(() => {
     const saved = localStorage.getItem('sciencebatch:editor-word-wrap');
     return saved === null ? true : saved === 'true';
   });
+  const [storedCursorBlinking, setStoredCursorBlinking] = useState<CursorBlinkingStyle>(readStoredCursorBlinking);
+  const [storedCursorStyle, setStoredCursorStyle] = useState<CursorStyle>(readStoredCursorStyle);
 
   useEffect(() => {
     const handleWordWrapChanged = (e: Event) => {
@@ -217,30 +274,231 @@ export const EditorView: React.FC<EditorViewProps> = ({
     return () => window.removeEventListener('sciencebatch:word-wrap-changed', handleWordWrapChanged);
   }, []);
 
+  useEffect(() => {
+    const handleCursorPreferencesChanged = (e: Event) => {
+      const detail = (e as CustomEvent<{ cursorBlinking?: unknown; cursorStyle?: unknown }>).detail;
+      if (isCursorBlinkingStyle(detail?.cursorBlinking)) {
+        setStoredCursorBlinking(detail.cursorBlinking);
+      }
+      if (isCursorStyle(detail?.cursorStyle)) {
+        setStoredCursorStyle(detail.cursorStyle);
+      }
+    };
+    window.addEventListener(CURSOR_PREFERENCES_CHANGED_EVENT, handleCursorPreferencesChanged);
+    return () => window.removeEventListener(CURSOR_PREFERENCES_CHANGED_EVENT, handleCursorPreferencesChanged);
+  }, []);
+
+  useEffect(() => {
+    const handleEditorPreferencesChanged = (e: Event) => {
+      const detail = (e as CustomEvent<Partial<EditorPreferences>>).detail;
+      if (!detail) return;
+      if (typeof detail.fontFamily === 'string') {
+        setStoredFontFamily(detail.fontFamily);
+      }
+      if (typeof detail.fontSize === 'number') {
+        setStoredFontSize(clampEditorFontSize(detail.fontSize));
+      }
+      if (typeof detail.lineHeight === 'number') {
+        setStoredLineHeight(clampEditorLineHeight(detail.lineHeight));
+      }
+      if (typeof detail.letterSpacing === 'number') {
+        setStoredLetterSpacing(clampEditorLetterSpacing(detail.letterSpacing));
+      }
+      if (typeof detail.fontLigatures === 'boolean') {
+        setStoredFontLigatures(detail.fontLigatures);
+      }
+      if (isEditorFontWeight(detail.fontWeight)) {
+        setStoredFontWeight(detail.fontWeight);
+      }
+      if (isEditorTabSize(detail.tabSize)) {
+        setStoredTabSize(detail.tabSize);
+      }
+      if (isCursorBlinkingStyle(detail.cursorBlinking)) {
+        setStoredCursorBlinking(detail.cursorBlinking);
+      }
+      if (isCursorStyle(detail.cursorStyle)) {
+        setStoredCursorStyle(detail.cursorStyle);
+      }
+    };
+    window.addEventListener(EDITOR_PREFERENCES_CHANGED_EVENT, handleEditorPreferencesChanged);
+    return () => window.removeEventListener(EDITOR_PREFERENCES_CHANGED_EVENT, handleEditorPreferencesChanged);
+  }, []);
+
+  const isLargeDocument = value.length > LARGE_DOCUMENT_INTERACTIVE_LIMIT;
   const effectiveWordWrap = wordWrap ?? storedWordWrap;
   const resolvedWordWrapOption: 'on' | 'off' =
-    value.length > LARGE_DOCUMENT_INTERACTIVE_LIMIT
+    isLargeDocument
       ? 'off'
       : effectiveWordWrap
         ? 'on'
         : 'off';
+  const effectiveCursorBlinking = cursorBlinking ?? storedCursorBlinking;
+  const effectiveCursorStyle = cursorStyle ?? storedCursorStyle;
+  const effectiveFontFamily = fontFamily ?? storedFontFamily;
+  const resolvedFontFamily = resolveEditorFontFamily(effectiveFontFamily);
+  const effectiveFontSize = fontSizeProp !== undefined ? clampEditorFontSize(fontSizeProp) : storedFontSize;
+  const effectiveLineHeight = lineHeight !== undefined ? clampEditorLineHeight(lineHeight) : storedLineHeight;
+  const effectiveLetterSpacing = letterSpacing !== undefined ? clampEditorLetterSpacing(letterSpacing) : storedLetterSpacing;
+  const effectiveFontLigatures = fontLigatures ?? storedFontLigatures;
+  const effectiveFontWeight = fontWeight ?? storedFontWeight;
+  const effectiveTabSize = tabSize ?? storedTabSize;
+  const effectiveMinimap = minimapProp ?? true;
+  const effectiveMinimapEnabled = !isLargeDocument && effectiveMinimap;
+  const effectiveLineNumbers = lineNumbersProp ?? 'on';
+  const effectiveRenderWhitespace = renderWhitespace ?? 'selection';
+  const effectiveBracketPairColorization = bracketPairColorization ?? true;
+  const effectiveAutoClosingBrackets = autoClosingBrackets ?? 'languageDefined';
+  const effectiveSmoothScrolling = smoothScrolling ?? true;
+  const effectiveCursorSmoothCaretAnimation = cursorSmoothCaretAnimation ?? 'off';
+  const effectiveKeymaps = keymaps ?? DEFAULT_KEYMAPS;
+
+  const effectiveTabSizeRef = useRef(effectiveTabSize);
+  effectiveTabSizeRef.current = effectiveTabSize;
+  const effectiveKeymapsRef = useRef(effectiveKeymaps);
+  effectiveKeymapsRef.current = effectiveKeymaps;
 
   useEffect(() => {
     editorRef.current?.updateOptions({ wordWrap: resolvedWordWrapOption });
   }, [resolvedWordWrapOption]);
 
-  const updateFontSize = useCallback((updater: (prev: number) => number) => {
-    setFontSize((prev: number) => {
-      const next = Math.min(28, Math.max(10, updater(prev)));
-      if (next !== prev) {
-        localStorage.setItem('sciencebatch:editor-font-size', String(next));
-        if (editorRef.current) {
-          editorRef.current.updateOptions({ fontSize: next });
-        }
-      }
-      return next;
+  useEffect(() => {
+    editorRef.current?.updateOptions({
+      cursorBlinking: effectiveCursorBlinking,
+      cursorStyle: effectiveCursorStyle,
+      cursorSmoothCaretAnimation: effectiveCursorSmoothCaretAnimation,
     });
-  }, []);
+  }, [effectiveCursorBlinking, effectiveCursorStyle, effectiveCursorSmoothCaretAnimation]);
+
+  useEffect(() => {
+    editorRef.current?.updateOptions({
+      minimap: {
+        enabled: effectiveMinimapEnabled,
+        side: 'right',
+        maxColumn: 80,
+      },
+      lineNumbers: effectiveLineNumbers,
+      renderWhitespace: effectiveRenderWhitespace,
+      autoClosingBrackets: effectiveAutoClosingBrackets,
+      bracketPairColorization: { enabled: effectiveBracketPairColorization },
+      smoothScrolling: effectiveSmoothScrolling,
+    });
+  }, [
+    effectiveMinimapEnabled,
+    effectiveLineNumbers,
+    effectiveRenderWhitespace,
+    effectiveAutoClosingBrackets,
+    effectiveBracketPairColorization,
+    effectiveSmoothScrolling,
+  ]);
+
+  useEffect(() => {
+    const editor = editorRef.current;
+    if (!editor) return;
+    editor.updateOptions({
+      fontFamily: resolvedFontFamily,
+      fontSize: effectiveFontSize,
+      lineHeight: effectiveLineHeight,
+      letterSpacing: effectiveLetterSpacing,
+      fontLigatures: effectiveFontLigatures,
+      fontWeight: effectiveFontWeight,
+      tabSize: effectiveTabSize,
+    });
+    editor.getModel()?.updateOptions({ tabSize: effectiveTabSize });
+  }, [
+    resolvedFontFamily,
+    effectiveFontSize,
+    effectiveLineHeight,
+    effectiveLetterSpacing,
+    effectiveFontLigatures,
+    effectiveFontWeight,
+    effectiveTabSize,
+  ]);
+
+  useEffect(() => {
+    monacoRef.current?.editor.remeasureFonts();
+  }, [
+    resolvedFontFamily,
+    effectiveFontSize,
+    effectiveLineHeight,
+    effectiveLetterSpacing,
+    effectiveFontLigatures,
+    effectiveFontWeight,
+  ]);
+
+  useEffect(() => {
+    editorRef.current?.getModel()?.updateOptions({ tabSize: effectiveTabSize });
+  }, [documentId, editorModelPath, effectiveTabSize]);
+
+  const keymapsSignature = useMemo(
+    () => KEYMAP_DEFINITIONS.map((def) => `${def.id}:${effectiveKeymaps[def.id] ?? ''}`).join('|'),
+    [effectiveKeymaps],
+  );
+
+  useEffect(() => {
+    const editor = editorRef.current;
+    const monaco = monacoRef.current;
+    if (!isEditorMounted || !editor || !monaco) return;
+
+    const currentKeymaps = effectiveKeymapsRef.current;
+    const actionDefinitions: Array<{
+      id: KeymapActionId;
+      label: string;
+      run: () => void;
+    }> = [
+      {
+        id: 'view.toggleSidebar',
+        label: 'Toggle Sidebar',
+        run: () => window.dispatchEvent(new CustomEvent('sciencebatch:toggle-sidebar')),
+      },
+      {
+        id: 'view.searchInFiles',
+        label: 'Search in Files',
+        run: () => window.dispatchEvent(new CustomEvent('sciencebatch:open-search')),
+      },
+      {
+        id: 'file.closeTab',
+        label: 'Close Tab',
+        run: () => window.dispatchEvent(new CustomEvent('sciencebatch:close-active-tab')),
+      },
+      {
+        id: 'file.closeAllUnpinned',
+        label: 'Close All Unpinned Tabs',
+        run: () => window.dispatchEvent(new CustomEvent('sciencebatch:close-unpinned-tabs')),
+      },
+      {
+        id: 'view.focusFiles',
+        label: 'Focus File Explorer',
+        run: () => window.dispatchEvent(new CustomEvent('sciencebatch:open-files')),
+      },
+      {
+        id: 'view.focusOutline',
+        label: 'Focus Document Outline',
+        run: () => window.dispatchEvent(new CustomEvent('sciencebatch:open-outline')),
+      },
+      {
+        id: 'view.openSettings',
+        label: 'Open Settings',
+        run: () => window.dispatchEvent(new CustomEvent('sciencebatch:open-settings')),
+      },
+    ];
+
+    const disposables = actionDefinitions.map(({ id, label, run }) => {
+      const kb = toMonacoKeybinding(monaco, currentKeymaps[id]);
+      return editor.addAction({
+        id: `sciencebatch.${id}`,
+        label,
+        keybindings: kb !== null ? [kb] : undefined,
+        run: () => {
+          if (document.body.dataset.recordingKeymap === 'true') return;
+          run();
+        },
+      });
+    });
+
+    return () => {
+      disposables.forEach((disposable) => disposable.dispose());
+    };
+  }, [isEditorMounted, keymapsSignature]);
 
   // Global safeguard: intercept window.open calls to open external URLs in the OS default browser
   useEffect(() => {
@@ -436,7 +694,10 @@ export const EditorView: React.FC<EditorViewProps> = ({
       monaco.editor.getModel(modelUri)?.dispose();
       modelUrisRef.current.delete(id);
     }
-    clipboardCommandRef.current = registerEditorClipboardCopy(monaco, editor);
+    clipboardCommandRef.current = registerEditorClipboardCopy(monaco, editor, {
+      getCopyFailedTitle: () => i18n.t('errors:clipboard.copyFailed'),
+      getClipboardUnavailableMessage: () => i18n.t('errors:clipboard.textUnavailable'),
+    });
     const writingBridge = createWritingEditorBridge(editor, monaco, {
       documentId: writingPropsRef.current.documentId,
       getDocumentId: () => writingPropsRef.current.documentId,
@@ -542,6 +803,7 @@ export const EditorView: React.FC<EditorViewProps> = ({
     if (model) {
       // Explicitly enforce the correct language on initial mount
       monaco.editor.setModelLanguage(model, editorLanguage);
+      model.updateOptions({ tabSize: effectiveTabSizeRef.current });
 
       if (engine === 'latex') {
         lintLatexDocument(model, monaco);
@@ -580,45 +842,7 @@ export const EditorView: React.FC<EditorViewProps> = ({
       });
     }
 
-    // Register IDE shortcuts inside Monaco so focus never swallows them
-    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyB, () => {
-      window.dispatchEvent(new CustomEvent('sciencebatch:toggle-sidebar'));
-    });
-
-    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.KeyF, () => {
-      window.dispatchEvent(new CustomEvent('sciencebatch:open-search'));
-    });
-
-    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyW, () => {
-      window.dispatchEvent(new CustomEvent('sciencebatch:close-active-tab'));
-    });
-
-    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.KeyW, () => {
-      window.dispatchEvent(new CustomEvent('sciencebatch:close-unpinned-tabs'));
-    });
-
-    editor.addCommand(monaco.KeyMod.Alt | monaco.KeyCode.Digit1, () => {
-      window.dispatchEvent(new CustomEvent('sciencebatch:open-files'));
-    });
-
-    editor.addCommand(monaco.KeyMod.Alt | monaco.KeyCode.Digit7, () => {
-      window.dispatchEvent(new CustomEvent('sciencebatch:open-outline'));
-    });
-
-    // Editor font zoom commands (Ctrl/Cmd + =, Ctrl/Cmd + -, Ctrl/Cmd + 0)
-    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Equal, () => {
-      updateFontSize((prev) => prev + 1);
-    });
-    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Minus, () => {
-      updateFontSize((prev) => prev - 1);
-    });
-    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Digit0, () => {
-      updateFontSize(() => 14);
-    });
-
-    editor.onDidFocusEditorWidget(() => {
-      setIsEditorActive(true);
-    });
+    setIsEditorMounted(true);
 
     const pendingJump = latestJumpRequestRef.current;
     if (pendingJump && pendingJump.seq !== lastAppliedJumpSeqRef.current) {
@@ -746,7 +970,7 @@ export const EditorView: React.FC<EditorViewProps> = ({
     writingStateRef.current = state;
     const bridge = writingBridgeRef.current;
     if (bridge) onWritingBridgeChange?.(bridge, state);
-  }, [activeFilePath, canAddPackages, engine, isScratchpad, onWritingBridgeChange, readOnly]);
+  }, [activeFilePath, activeLanguage, canAddPackages, engine, isScratchpad, onWritingBridgeChange, readOnly]);
 
   const handleEditorChange = (val: string | undefined) => {
     if (readOnlyRef.current) return;
@@ -818,49 +1042,102 @@ export const EditorView: React.FC<EditorViewProps> = ({
     };
   }, []);
 
-  // Throttled Ctrl+Wheel listener for bounded code font zoom (10px to 28px)
-  useEffect(() => {
-    const container = editorContainerRef.current;
-    if (!container) return;
+  const bracketPairColorizationOption = useMemo(
+    () => ({ enabled: effectiveBracketPairColorization }),
+    [effectiveBracketPairColorization],
+  );
 
-    let animationFrameId: number | null = null;
-
-    const handleEditorWheel = (e: WheelEvent) => {
-      if (!e.ctrlKey && !e.metaKey) return;
-      e.preventDefault();
-      e.stopPropagation();
-
-      // Require active click/focus inside editor to zoom font
-      const editor = editorRef.current;
-      const isFocused = editor?.hasWidgetFocus() || isEditorActiveRef.current;
-      if (!isFocused) {
-        return;
-      }
-
-      if (animationFrameId !== null) return;
-
-      const delta = e.deltaMode === 1 ? e.deltaY * 20 : e.deltaY;
-      if (Math.abs(delta) < 2) return;
-
-      animationFrameId = requestAnimationFrame(() => {
-        animationFrameId = null;
-        // Inverted to match natural touchpad scroll ergonomics: forward/up (delta > 0) zooms in, backward/down (delta < 0) zooms out
-        if (delta > 0) {
-          updateFontSize((prev) => prev + 1);
-        } else {
-          updateFontSize((prev) => prev - 1);
-        }
-      });
-    };
-
-    container.addEventListener('wheel', handleEditorWheel, { passive: false });
-    return () => {
-      container.removeEventListener('wheel', handleEditorWheel);
-      if (animationFrameId !== null) {
-        cancelAnimationFrame(animationFrameId);
-      }
-    };
-  }, [updateFontSize]);
+  const editorOptions = useMemo<monacoType.editor.IStandaloneEditorConstructionOptions>(
+    () => ({
+      readOnly,
+      fontSize: effectiveFontSize,
+      mouseWheelZoom: false,
+      fontFamily: resolvedFontFamily,
+      lineHeight: effectiveLineHeight,
+      letterSpacing: effectiveLetterSpacing,
+      fontLigatures: effectiveFontLigatures,
+      fontWeight: effectiveFontWeight,
+      fixedOverflowWidgets: true,
+      useShadowDOM: false,
+      links: true,
+      hover: {
+        enabled: true,
+        delay: 300,
+        sticky: true,
+      },
+      minimap: {
+        enabled: effectiveMinimapEnabled,
+        side: 'right',
+        maxColumn: 80,
+      },
+      lineNumbers: effectiveLineNumbers,
+      renderWhitespace: effectiveRenderWhitespace,
+      autoClosingBrackets: effectiveAutoClosingBrackets,
+      roundedSelection: false,
+      scrollBeyondLastLine: false,
+      automaticLayout: true,
+      tabSize: effectiveTabSize,
+      insertSpaces: true,
+      // A single multi-megabyte visual line is expensive to wrap and lay
+      // out. Keep normal documents wrapped while large sources stay usable.
+      wordWrap: resolvedWordWrapOption,
+      largeFileOptimizations: true,
+      maxTokenizationLineLength: 20000,
+      stopRenderingLineAfter: 10000,
+      bracketPairColorization: bracketPairColorizationOption,
+      wordBasedSuggestions: 'off',
+      quickSuggestions: !isLargeDocument,
+      suggestOnTriggerCharacters: !isLargeDocument,
+      // Monaco's WordHighlighter can reject pending work when its model is replaced.
+      occurrencesHighlight: 'off',
+      snippetSuggestions: 'inline',
+      acceptSuggestionOnEnter: 'on',
+      tabCompletion: 'on',
+      suggest: {
+        showKeywords: true,
+        showSnippets: true,
+        showFunctions: true,
+        showReferences: true,
+        showWords: false,
+        preview: true,
+        filterGraceful: true,
+        localityBonus: true,
+        shareSuggestSelections: true,
+        showStatusBar: true,
+      },
+      smoothScrolling: effectiveSmoothScrolling,
+      cursorBlinking: effectiveCursorBlinking,
+      cursorStyle: effectiveCursorStyle,
+      cursorSmoothCaretAnimation: effectiveCursorSmoothCaretAnimation,
+      renderLineHighlight: 'all',
+      overviewRulerBorder: false,
+      glyphMargin: true,
+      lightbulb: {
+        enabled: 'on' as any,
+      },
+    }),
+    [
+      readOnly,
+      effectiveFontSize,
+      resolvedFontFamily,
+      effectiveLineHeight,
+      effectiveLetterSpacing,
+      effectiveFontLigatures,
+      effectiveFontWeight,
+      effectiveTabSize,
+      effectiveMinimapEnabled,
+      effectiveLineNumbers,
+      effectiveRenderWhitespace,
+      effectiveAutoClosingBrackets,
+      bracketPairColorizationOption,
+      isLargeDocument,
+      resolvedWordWrapOption,
+      effectiveSmoothScrolling,
+      effectiveCursorBlinking,
+      effectiveCursorStyle,
+      effectiveCursorSmoothCaretAnimation,
+    ],
+  );
 
   return (
     <div ref={editorContainerRef} className="editor-container">
@@ -875,69 +1152,7 @@ export const EditorView: React.FC<EditorViewProps> = ({
         onChange={handleEditorChange}
         beforeMount={handleEditorBeforeMount}
         onMount={handleEditorDidMount}
-        options={{
-          readOnly,
-          fontSize: fontSize,
-          mouseWheelZoom: false,
-          fontFamily: "'JetBrains Mono', 'Fira Code', 'Cascadia Code', Consolas, monospace",
-          fontLigatures: true,
-          fixedOverflowWidgets: true,
-          useShadowDOM: false,
-          links: true,
-          hover: {
-            enabled: true,
-            delay: 300,
-            sticky: true,
-          },
-          minimap: {
-            enabled: value.length <= LARGE_DOCUMENT_INTERACTIVE_LIMIT,
-            side: 'right',
-            maxColumn: 80,
-          },
-          lineNumbers: 'on',
-          roundedSelection: false,
-          scrollBeyondLastLine: false,
-          automaticLayout: true,
-          tabSize: 2,
-          insertSpaces: true,
-          // A single multi-megabyte visual line is expensive to wrap and lay
-          // out. Keep normal documents wrapped while large sources stay usable.
-          wordWrap: resolvedWordWrapOption,
-          largeFileOptimizations: true,
-          maxTokenizationLineLength: 20000,
-          stopRenderingLineAfter: 10000,
-          bracketPairColorization: {
-            enabled: true,
-          },
-          wordBasedSuggestions: 'off',
-          quickSuggestions: value.length <= LARGE_DOCUMENT_INTERACTIVE_LIMIT,
-          suggestOnTriggerCharacters: value.length <= LARGE_DOCUMENT_INTERACTIVE_LIMIT,
-          // Monaco's WordHighlighter can reject pending work when its model is replaced.
-          occurrencesHighlight: 'off',
-          snippetSuggestions: 'inline',
-          acceptSuggestionOnEnter: 'on',
-          tabCompletion: 'on',
-          suggest: {
-            showKeywords: true,
-            showSnippets: true,
-            showFunctions: true,
-            showReferences: true,
-            showWords: false,
-            preview: true,
-            filterGraceful: true,
-            localityBonus: true,
-            shareSuggestSelections: true,
-            showStatusBar: true,
-          },
-          smoothScrolling: true,
-          cursorBlinking: 'smooth',
-          renderLineHighlight: 'all',
-          overviewRulerBorder: false,
-          glyphMargin: true,
-          lightbulb: {
-            enabled: 'on' as any,
-          },
-        }}
+        options={editorOptions}
       />
     </div>
   );

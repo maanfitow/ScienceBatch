@@ -4,7 +4,7 @@ import { SidebarToolId, SidebarState } from '../types/sidebar';
 const STORAGE_KEY = 'sciencebatch_sidebar_state_v1';
 
 const DEFAULT_STATE: SidebarState = {
-  topTools: ['files', 'search', 'git', 'dependencies'],
+  topTools: ['files', 'search', 'git', 'remote', 'dependencies'],
   bottomTools: ['outline'],
   activeTopTool: 'files',
   activeBottomTool: null,
@@ -20,18 +20,30 @@ function loadStoredState(): SidebarState {
     const parsed = JSON.parse(saved);
 
     // Validate that required tools are preserved
-    const allTools: SidebarToolId[] = ['files', 'search', 'outline', 'git', 'dependencies'];
+    const allTools: SidebarToolId[] = ['files', 'search', 'outline', 'git', 'remote', 'dependencies'];
     const loadedTop: SidebarToolId[] = Array.isArray(parsed.topTools) 
       ? parsed.topTools.filter((id: any) => allTools.includes(id)) 
-      : DEFAULT_STATE.topTools;
+      : [...DEFAULT_STATE.topTools];
     const loadedBottom: SidebarToolId[] = Array.isArray(parsed.bottomTools) 
       ? parsed.bottomTools.filter((id: any) => allTools.includes(id)) 
-      : DEFAULT_STATE.bottomTools;
+      : [...DEFAULT_STATE.bottomTools];
 
-    // Ensure all tools exist somewhere
+    // Ensure all tools exist somewhere (place 'remote' right after 'git' on migration)
     for (const tool of allTools) {
       if (!loadedTop.includes(tool) && !loadedBottom.includes(tool)) {
-        loadedTop.push(tool);
+        if (tool === 'remote') {
+          const gitInTop = loadedTop.indexOf('git');
+          const gitInBottom = loadedBottom.indexOf('git');
+          if (gitInTop !== -1) {
+            loadedTop.splice(gitInTop + 1, 0, 'remote');
+          } else if (gitInBottom !== -1) {
+            loadedBottom.splice(gitInBottom + 1, 0, 'remote');
+          } else {
+            loadedTop.push('remote');
+          }
+        } else {
+          loadedTop.push(tool);
+        }
       }
     }
 

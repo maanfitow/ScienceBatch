@@ -45,6 +45,7 @@ src-tauri/binaries/sciencebatch-cli-*
 !.vscode/extensions.json
 !.vscode/settings.json
 .idea/
+.openidea/
 *.sublime-project
 *.sublime-workspace
 .DS_Store
@@ -63,6 +64,7 @@ SPECS.md
 /docs/codex/
 /docs/CODEX_SETUP.md
 /docs/AGENT_WORKFLOW.md
+/docs/RELEASE_PLAN.md
 
 # Graphify Local Intelligence
 graphify-out/

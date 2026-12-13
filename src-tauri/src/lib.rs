@@ -2,6 +2,7 @@ pub mod automation;
 pub mod commands;
 pub mod compiler;
 pub mod diagnostics;
+pub mod export;
 pub mod fs;
 pub mod types;
 
@@ -18,41 +19,7 @@ pub fn run() {
                     .map_err(std::io::Error::other)?;
             app.manage(workspace_bridge);
             if let Some(window) = app.get_webview_window("main") {
-                let _ = window.set_zoom(1.0);
-                #[cfg(target_os = "linux")]
-                {
-                    use glib::prelude::ObjectExt;
-                    use glib::ObjectType;
-                    use webkit2gtk::WebViewExt;
-                    let _ = window.with_webview(|wv| {
-                        let webview = wv.inner();
-                        webview.set_zoom_level(1.0);
-                        webview.connect_zoom_level_notify(|wv| {
-                            if (wv.zoom_level() - 1.0).abs() > 0.001 {
-                                wv.set_zoom_level(1.0);
-                            }
-                        });
-
-                        unsafe {
-                            if let Some(gesture) =
-                                webview.data::<glib::gobject_ffi::GObject>("wk-view-zoom-gesture")
-                            {
-                                glib::gobject_ffi::g_signal_handlers_block_matched(
-                                    gesture.as_ptr().cast(),
-                                    glib::gobject_ffi::G_SIGNAL_MATCH_DATA,
-                                    0,
-                                    0,
-                                    std::ptr::null_mut(),
-                                    std::ptr::null_mut(),
-                                    webview.as_ptr().cast(),
-                                );
-                                glib::gobject_ffi::g_signal_handlers_destroy(
-                                    gesture.as_ptr().cast(),
-                                );
-                            }
-                        }
-                    });
-                }
+                let _ = commands::files::set_webview_zoom(window, 1.0);
             }
             Ok(())
         })
@@ -90,12 +57,24 @@ pub fn run() {
             commands::files::delete_project_path,
             commands::files::duplicate_project_path,
             commands::files::reveal_in_file_manager,
+            commands::files::open_exported_file,
             commands::files::import_file_to_project,
             commands::files::validate_recent_paths,
             commands::files::open_external_url,
+            commands::files::set_webview_zoom,
             commands::files::reset_webview_zoom,
+            commands::settings::load_app_settings,
+            commands::settings::save_app_settings,
+            commands::settings::get_app_settings_path,
+            commands::fonts::list_system_fonts,
+            commands::updates::check_for_updates,
             commands::export::import_project_from_zip,
             commands::export::export_project_to_zip,
+            commands::export::get_pandoc_status,
+            commands::export::install_managed_pandoc,
+            commands::export::cancel_pandoc_install,
+            commands::export::remove_managed_pandoc,
+            commands::export::export_project_to_docx,
             commands::git::get_git_status,
             commands::git::get_git_diff,
             commands::git::initialize_git_repository,
@@ -111,6 +90,13 @@ pub fn run() {
             commands::git::fetch_git_remote,
             commands::git::pull_git_remote,
             commands::git::push_git_remote,
+            commands::git_auth::get_git_accounts,
+            commands::git_auth::sign_out_git_account,
+            commands::git_auth::start_github_device_flow,
+            commands::git_auth::poll_github_device_flow,
+            commands::git_auth::start_gitlab_pkce_flow,
+            commands::git_auth::list_git_provider_repositories,
+            commands::git_auth::create_git_provider_repository,
         ])
         .build(tauri::generate_context!())
         .expect("failed to build ScienceBatch application");
