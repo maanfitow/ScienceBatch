@@ -17,7 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - Dedicated Activity Bar tool alongside Files, Search, Git, Dependencies, and Outline.
   - 1-click browser redirect for GitHub Device Flow (auto-copying the device code, opening verification URL once, with separate **Copy code** and **Open** controls) and GitLab OAuth2 PKCE (listening on deterministic loopback `127.0.0.1:47621/callback`), with built-in public desktop Client IDs, OS `keyring` persistence, repository creation/linking, and clickable browser links.
 - **Finalized ScienceBatch brand icons:** Replaced placeholder icons across `src-tauri/icons/`, `public/icon.png` favicon, and the `WelcomeScreen` hero logo, upgrading Tauri's embedded X11 runtime icon to `128x128`.
-- **Reorganized pre-1.0 roadmap (`docs/ROADMAP.md`):** Scheduled `v0.8.0` (`sciencebatch-core` decoupled workspace crate for a separate Android/Kotlin repository), `v0.9.0` (embedded side-panel agent terminal/MCP hub + inline document comments), and `v0.10.0` (Google Drive differential sync + macOS parity) ahead of `v1.0.0`.
+- **Reorganized pre-1.0 roadmap (`docs/ROADMAP.md`):** Scheduled `v0.8.0` (`sciencebatch-core` decoupled workspace crate for a separate Android/Kotlin repository), `v0.9.0` (embedded side-panel agent terminal/MCP hub + inline document comments), and `v0.10.0` (Google Drive differential sync + storage abstraction) ahead of `v1.0.0`.
 
 ### Fixed
 - **Viewport overflow & missing muted CSS in Git modals:** Constrained `CloneRepositoryModal` height with internal body scrolling (`cloneRepository.css`), added `.git-workflow-muted` styling (`gitWorkflows.css`), collapsed the advanced OAuth Client ID disclosure by default, and added clickable setup links.
@@ -25,7 +25,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Export & localization hardening:** Complete `en` and `es` localization parity (`2,410` keys across `8` namespaces) and Windows `/select` verbatim path handling in `reveal_in_file_manager`.
 
 ### Known Platform Limits
-- **macOS:** Deferred until `v0.10.0`.
+- **macOS / iOS:** Not currently scheduled (no active plans or ETA at this time).
 - **Windows native QA:** Post-release interactive verification on Windows hardware remains tracked for WebView2 zoom/PDF virtualization (`0.6.1`), NSIS Pandoc hook + portable `.zip` `.docx` export, and hosted GitHub/GitLab OAuth operations.
 
 ## [0.6.1] - 2026-12-04

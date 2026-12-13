@@ -31,7 +31,7 @@ Prebuilt desktop installers and portable bundles are published on the [GitHub Re
   - **NSIS `.exe` installer:** Includes an optional post-install prompt to download and SHA-256-verify Pandoc 3.14 (skipped on silent `/S` installs).
   - **WiX `.msi` installer:** Standard enterprise/system installer without bundled Pandoc bloat.
   - **Portable `.zip`:** Extract-and-run bundle containing `sciencebatch.exe`, `sciencebatch-cli.exe`, and **Pandoc 3.14** pre-bundled.
-- **macOS:** Planned for `v0.10.0` (see [Roadmap](docs/ROADMAP.md)).
+- **macOS:** Not currently scheduled (no planned release date at this time).
 
 ---
 
@@ -94,8 +94,8 @@ ScienceBatch follows a `0.x.0` pre-`1.0.0` milestone plan (see [Product Roadmap]
 - **`v0.7.0` (Current):** Word (`.docx`) export via Pandoc 3.14, actionable export toasts, finalized branding, and left Activity Bar **Remote & Accounts** 1-click GitHub/GitLab OAuth.
 - **`v0.8.0`:** Decoupled `sciencebatch-core` Cargo workspace crate with FFI/UniFFI-ready contracts for a separate Android (Kotlin) repository.
 - **`v0.9.0`:** Embedded side-panel desktop terminal (`portable-pty` + `xterm.js`) for CLI coding agents + deeper MCP hub, and inline document comments/review annotations.
-- **`v0.10.0`:** Google Drive differential sync (`drive.file` scope) + `ProjectStorageBackend` sandbox abstraction + macOS desktop parity.
-- **`v1.0.0`:** Full desktop suite + stable `sciencebatch-core` ecosystem + multi-platform QA sign-off.
+- **`v0.10.0`:** Google Drive differential sync (`drive.file` scope) + `ProjectStorageBackend` sandbox abstraction.
+- **`v1.0.0`:** Full desktop suite (Linux & Windows) + stable `sciencebatch-core` ecosystem + full QA sign-off.
 
 ---
 
