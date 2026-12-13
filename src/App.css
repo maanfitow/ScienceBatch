@@ -2078,28 +2078,18 @@ html, body, #root {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
   margin-bottom: 14px;
 }
 
-.welcome-logo-chip {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 46px;
-  height: 46px;
-  border-radius: 10px;
+.welcome-logo-icon {
+  width: 72px;
+  height: 72px;
+  display: block;
+  object-fit: contain;
+  border-radius: 16px;
   border: 1px solid var(--border-color);
-}
-
-.welcome-logo-latex {
-  background-color: var(--tile-latex-bg);
-  color: var(--tile-latex-fg);
-}
-
-.welcome-logo-typst {
-  background-color: var(--tile-typst-bg);
-  color: var(--tile-typst-fg);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24);
+  user-select: none;
 }
 
 .welcome-title {
