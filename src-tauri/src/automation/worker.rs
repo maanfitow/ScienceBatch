@@ -562,20 +562,23 @@ async fn read_stderr_with_progress<R: AsyncRead + Unpin>(
     let mut output = Vec::with_capacity(limit.min(64 * 1024));
     let mut overflow = false;
     let mut pending = Vec::new();
+    let mut in_non_progress_line = false;
     loop {
         let available = buf_reader.fill_buf().await?;
         if available.is_empty() {
             if !pending.is_empty() {
-                let trimmed = pending
-                    .strip_suffix(b"\r")
-                    .unwrap_or(pending.as_slice());
-                if let Some(payload) = trimmed.strip_prefix(PROGRESS_PREFIX) {
-                    if let Ok(event) = serde_json::from_slice::<WorkerProgressEvent>(payload) {
-                        if let Some(callback) = &progress {
-                            callback(event);
+                if !in_non_progress_line {
+                    let trimmed = pending
+                        .strip_suffix(b"\r")
+                        .unwrap_or(pending.as_slice());
+                    if let Some(payload) = trimmed.strip_prefix(PROGRESS_PREFIX) {
+                        if let Ok(event) = serde_json::from_slice::<WorkerProgressEvent>(payload) {
+                            if let Some(callback) = &progress {
+                                callback(event);
+                            }
+                            pending.clear();
+                            break;
                         }
-                        pending.clear();
-                        break;
                     }
                 }
                 append_bounded(&pending, limit, &mut output, &mut overflow, &overflow_sender);
@@ -585,6 +588,18 @@ async fn read_stderr_with_progress<R: AsyncRead + Unpin>(
         }
         let chunk_len = available.len();
         if let Some(rel_nl) = available.iter().position(|&b| b == b'\n') {
+            if in_non_progress_line {
+                append_bounded(
+                    &available[..=rel_nl],
+                    limit,
+                    &mut output,
+                    &mut overflow,
+                    &overflow_sender,
+                );
+                buf_reader.consume(rel_nl + 1);
+                in_non_progress_line = false;
+                continue;
+            }
             pending.extend_from_slice(&available[..=rel_nl]);
             buf_reader.consume(rel_nl + 1);
             let line = pending
@@ -602,12 +617,19 @@ async fn read_stderr_with_progress<R: AsyncRead + Unpin>(
             }
             append_bounded(&pending, limit, &mut output, &mut overflow, &overflow_sender);
             pending.clear();
+        } else if in_non_progress_line {
+            append_bounded(available, limit, &mut output, &mut overflow, &overflow_sender);
+            buf_reader.consume(chunk_len);
         } else {
             pending.extend_from_slice(available);
             buf_reader.consume(chunk_len);
-            if pending.len() > MAX_PROGRESS_LINE {
+            let could_be_progress = (pending.len() < PROGRESS_PREFIX.len()
+                && PROGRESS_PREFIX.starts_with(&pending))
+                || (pending.starts_with(PROGRESS_PREFIX) && pending.len() <= MAX_PROGRESS_LINE);
+            if !could_be_progress {
                 append_bounded(&pending, limit, &mut output, &mut overflow, &overflow_sender);
                 pending.clear();
+                in_non_progress_line = true;
             }
         }
     }
@@ -1470,5 +1492,66 @@ mod progress_tests {
         assert_eq!(events[0].count, 1);
         assert_eq!(events[1].resource, "tikz.sty");
         assert_eq!(events[1].count, 2);
+    }
+
+    #[tokio::test]
+    async fn unterminated_stderr_overflow_signals_immediately() {
+        use tokio::io::AsyncWriteExt;
+
+        let (mut writer, reader) = tokio::io::duplex(64);
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let reader_task = tokio::spawn(read_stderr_with_progress(reader, 4, tx, None));
+
+        writer.write_all(b"0123456789").await.unwrap();
+        tokio::time::timeout(Duration::from_millis(500), rx.recv())
+            .await
+            .expect("overflow should signal without waiting for newline or EOF")
+            .expect("overflow channel should emit a signal");
+
+        drop(writer);
+        let (output, overflow) = reader_task.await.unwrap().unwrap();
+        assert!(overflow);
+        assert_eq!(output, b"0123");
+    }
+
+    #[tokio::test]
+    async fn split_progress_prefix_and_midline_markers_behave_accurately() {
+        use tokio::io::AsyncWriteExt;
+
+        let (mut writer, reader) = tokio::io::duplex(256);
+        let events = Arc::new(std::sync::Mutex::new(Vec::<WorkerProgressEvent>::new()));
+        let captured = events.clone();
+        let cb: WorkerProgressCallback = Arc::new(move |evt| {
+            captured.lock().unwrap().push(evt);
+        });
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let reader_task = tokio::spawn(read_stderr_with_progress(reader, 256, tx, Some(cb)));
+
+        // Split valid progress marker across two chunks before newline
+        writer.write_all(b"SCIENCEBATCH_").await.unwrap();
+        tokio::task::yield_now().await;
+        writer
+            .write_all(b"PROGRESS {\"code\":\"compiler.downloading_resource\",\"resource\":\"amsmath.sty\",\"count\":1}\n")
+            .await
+            .unwrap();
+        // Mid-line prefix after ordinary text must remain in stderr rather than firing progress
+        writer.write_all(b"warn: ").await.unwrap();
+        tokio::task::yield_now().await;
+        writer
+            .write_all(b"SCIENCEBATCH_PROGRESS {\"code\":\"compiler.downloading_resource\",\"resource\":\"ignored.sty\",\"count\":9}\n")
+            .await
+            .unwrap();
+
+        drop(writer);
+        let (output, overflow) = reader_task.await.unwrap().unwrap();
+        assert!(!overflow);
+        assert!(rx.try_recv().is_err());
+        assert_eq!(
+            String::from_utf8_lossy(&output),
+            "warn: SCIENCEBATCH_PROGRESS {\"code\":\"compiler.downloading_resource\",\"resource\":\"ignored.sty\",\"count\":9}\n"
+        );
+        let recorded = events.lock().unwrap();
+        assert_eq!(recorded.len(), 1);
+        assert_eq!(recorded[0].resource, "amsmath.sty");
     }
 }
