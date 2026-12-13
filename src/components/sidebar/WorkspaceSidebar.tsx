@@ -8,6 +8,7 @@ import { FileTree } from '../FileTree';
 import { GlobalSearchView } from './GlobalSearchView';
 import { DocumentOutlineView } from './DocumentOutlineView';
 import { GitStatusView } from './GitStatusView';
+import { RemotePanel } from './RemotePanel';
 import { DependenciesPanel } from './DependenciesPanel';
 import type { useProjectResources } from '../../hooks/useProjectResources';
 
@@ -35,6 +36,7 @@ interface WorkspaceSidebarProps {
   onBranchChanged?: () => Promise<void | boolean> | void | boolean;
   onWorktreeUpdateBusyChange?: (busy: boolean) => void;
   hasUnsavedChanges?: boolean;
+  onOpenCloneRepository?: () => void;
 
   // Sidebar State & Actions
   topTools: SidebarToolId[];
@@ -72,6 +74,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
   onBranchChanged,
   onWorktreeUpdateBusyChange,
   hasUnsavedChanges,
+  onOpenCloneRepository,
   topTools,
   bottomTools,
   activeTopTool,
@@ -156,6 +159,18 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
               onBranchChanged={onBranchChanged}
               onWorktreeUpdateBusyChange={onWorktreeUpdateBusyChange}
               hasUnsavedChanges={hasUnsavedChanges}
+              onClose={() => onCloseTool(slot)}
+            />
+          </div>
+        );
+
+      case 'remote':
+        return (
+          <div className="sidebar-tool-panel-content">
+            <RemotePanel
+              projectRoot={projectRoot}
+              projectName={projectName}
+              onOpenCloneRepository={onOpenCloneRepository}
               onClose={() => onCloseTool(slot)}
             />
           </div>

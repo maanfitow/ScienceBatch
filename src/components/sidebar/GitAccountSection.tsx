@@ -30,6 +30,18 @@ interface ActiveDeviceFlow {
 
 const PROVIDERS: GitProvider[] = ['github', 'gitlab'];
 
+const GITLAB_CALLBACK_URL = 'http://127.0.0.1:47621/callback';
+const PROVIDER_SETTINGS_URLS: Record<GitProvider, string> = {
+  github: 'https://github.com/settings/developers',
+  gitlab: 'https://gitlab.com/-/user_settings/applications',
+};
+
+export const GIT_ACCOUNTS_CHANGED_EVENT = 'sciencebatch:git-accounts-changed';
+
+const notifyGitAccountsChanged = () => {
+  window.dispatchEvent(new CustomEvent(GIT_ACCOUNTS_CHANGED_EVENT));
+};
+
 const STORAGE_KEYS: Record<GitProvider, string> = {
   github: 'sciencebatch:oauth-client-id:github',
   gitlab: 'sciencebatch:oauth-client-id:gitlab',
@@ -105,7 +117,6 @@ export const GitAccountSection: React.FC<GitAccountSectionProps> = ({
   const mountedRef = useRef(true);
   const pollTimerRef = useRef<number | null>(null);
   const flowSessionRef = useRef(0);
-  const clientConfigTouchedRef = useRef<Record<GitProvider, boolean>>({ github: false, gitlab: false });
   const onAccountsChangeRef = useRef(onAccountsChange);
   onAccountsChangeRef.current = onAccountsChange;
 
@@ -119,15 +130,6 @@ export const GitAccountSection: React.FC<GitAccountSectionProps> = ({
   const applyAccounts = useCallback((next: GitAccountStatus[]) => {
     const normalized = normalizeAccounts(next);
     setAccounts(normalized);
-    setOpenClientConfig(current => {
-      const updated = { ...current };
-      for (const account of normalized) {
-        if (!clientConfigTouchedRef.current[account.provider]) {
-          updated[account.provider] = !account.signedIn && !account.clientIdConfigured && !readStoredClientId(account.provider);
-        }
-      }
-      return updated;
-    });
     onAccountsChangeRef.current?.(normalized);
   }, []);
 
@@ -147,10 +149,15 @@ export const GitAccountSection: React.FC<GitAccountSectionProps> = ({
   useEffect(() => {
     mountedRef.current = true;
     void refreshAccounts();
+    const handleAccountsChanged = () => {
+      void refreshAccounts();
+    };
+    window.addEventListener(GIT_ACCOUNTS_CHANGED_EVENT, handleAccountsChanged);
     return () => {
       mountedRef.current = false;
       flowSessionRef.current++;
       clearPollTimer();
+      window.removeEventListener(GIT_ACCOUNTS_CHANGED_EVENT, handleAccountsChanged);
     };
   }, [clearPollTimer, refreshAccounts]);
 
@@ -211,6 +218,7 @@ export const GitAccountSection: React.FC<GitAccountSectionProps> = ({
               return merged;
             });
           }
+          notifyGitAccountsChanged();
           void refreshAccounts();
           return;
         }
@@ -243,6 +251,29 @@ export const GitAccountSection: React.FC<GitAccountSectionProps> = ({
     }, waitMs);
   }, [clearPollTimer, refreshAccounts, t]);
 
+  const [copiedCallback, setCopiedCallback] = useState(false);
+
+  const openExternalSettings = async (url: string) => {
+    try {
+      await invoke('open_external_url', { url });
+    } catch (reason) {
+      if (mountedRef.current) {
+        setAuthError(extractErrorMessage(reason, t('git:account.errors.githubOpenBrowserFailed')));
+      }
+    }
+  };
+
+  const copyCallbackUrl = async () => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(GITLAB_CALLBACK_URL);
+        if (mountedRef.current) setCopiedCallback(true);
+      }
+    } catch {
+      /* Ignore clipboard restrictions. */
+    }
+  };
+
   const startGitHubSignIn = async (account: GitAccountStatus) => {
     const effectiveClientId = resolveClientIdForSignIn('github');
     if (!account.clientIdConfigured && !effectiveClientId) {
@@ -262,6 +293,17 @@ export const GitAccountSection: React.FC<GitAccountSectionProps> = ({
       });
       if (!mountedRef.current || flowSessionRef.current !== session) return;
 
+      let autoCopied = false;
+      try {
+        if (navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(flow.userCode);
+          autoCopied = true;
+        }
+      } catch {
+        autoCopied = false;
+      }
+      if (!mountedRef.current || flowSessionRef.current !== session) return;
+
       const intervalSec = Math.max(flow.interval || 5, 1);
       const expiresAtMs = Date.now() + Math.max(flow.expiresIn || 600, 30) * 1000;
       setActiveDeviceFlow({
@@ -271,9 +313,17 @@ export const GitAccountSection: React.FC<GitAccountSectionProps> = ({
         expiresAtMs,
         intervalSec,
         clientId: effectiveClientId,
-        copied: false,
+        copied: autoCopied,
       });
       scheduleGitHubPoll(session, flow.deviceCode, effectiveClientId, intervalSec, expiresAtMs);
+
+      try {
+        await invoke('open_external_url', { url: flow.verificationUri });
+      } catch (reason) {
+        if (mountedRef.current && flowSessionRef.current === session) {
+          setAuthError(extractErrorMessage(reason, t('git:account.errors.githubOpenBrowserFailed')));
+        }
+      }
     } catch (reason) {
       if (!mountedRef.current || flowSessionRef.current !== session) return;
       setBusyProvider(null);
@@ -281,7 +331,7 @@ export const GitAccountSection: React.FC<GitAccountSectionProps> = ({
     }
   };
 
-  const copyCodeAndOpenGitHub = async () => {
+  const copyDeviceCode = async () => {
     if (!activeDeviceFlow) return;
     let copied = false;
     try {
@@ -295,6 +345,10 @@ export const GitAccountSection: React.FC<GitAccountSectionProps> = ({
     if (mountedRef.current && copied) {
       setActiveDeviceFlow(current => (current ? { ...current, copied: true } : current));
     }
+  };
+
+  const openGitHubVerification = async () => {
+    if (!activeDeviceFlow) return;
     try {
       await invoke('open_external_url', { url: activeDeviceFlow.verificationUri });
     } catch (reason) {
@@ -332,6 +386,7 @@ export const GitAccountSection: React.FC<GitAccountSectionProps> = ({
         onAccountsChangeRef.current?.(merged);
         return merged;
       });
+      notifyGitAccountsChanged();
       void refreshAccounts();
     } catch (reason) {
       if (!mountedRef.current || flowSessionRef.current !== session) return;
@@ -362,6 +417,7 @@ export const GitAccountSection: React.FC<GitAccountSectionProps> = ({
         onAccountsChangeRef.current?.(updated);
         return updated;
       });
+      notifyGitAccountsChanged();
       void refreshAccounts();
     } catch (reason) {
       if (!mountedRef.current) return;
@@ -505,15 +561,27 @@ export const GitAccountSection: React.FC<GitAccountSectionProps> = ({
                     <code className="git-account-user-code">{activeDeviceFlow.userCode}</code>
                     <button
                       type="button"
-                      className="git-workflow-primary"
-                      onClick={() => void copyCodeAndOpenGitHub()}
+                      className="git-workflow-secondary"
+                      onClick={() => void copyDeviceCode()}
                       disabled={disabled}
                     >
                       {activeDeviceFlow.copied ? <Check size={12} /> : <Copy size={12} />}
-                      <span>{t('git:account.copyCodeAndOpenGithub')}</span>
-                      <ExternalLink size={11} />
+                      <span>{activeDeviceFlow.copied ? t('git:account.codeCopied') : t('git:account.copyCode')}</span>
                     </button>
                   </div>
+                  <button
+                    type="button"
+                    className="git-account-setup-link"
+                    onClick={() => void openGitHubVerification()}
+                    disabled={disabled}
+                  >
+                    <ExternalLink size={11} />
+                    <span>
+                      {t('git:account.openGithubVerification', {
+                        url: activeDeviceFlow.verificationUri.replace(/^https?:\/\//i, ''),
+                      })}
+                    </span>
+                  </button>
                   <span className="git-account-polling-note">
                     <LoaderCircle size={12} className="animate-spin" />
                     {t('git:account.waitingGithubAuth', { seconds: activeDeviceFlow.intervalSec })}
@@ -534,13 +602,12 @@ export const GitAccountSection: React.FC<GitAccountSectionProps> = ({
                   open={showClientConfig}
                   onToggle={event => {
                     const isOpen = event.currentTarget.open;
-                    clientConfigTouchedRef.current[account.provider] = true;
                     setOpenClientConfig(current => ({ ...current, [account.provider]: isOpen }));
                   }}
                 >
                   <summary tabIndex={disabled ? -1 : undefined}>
                     <KeyRound size={11} />
-                    <span>{t('git:account.oauthClientIdLabel')}</span>
+                    <span>{t('git:account.advancedClientIdLabel')}</span>
                     {(account.clientIdConfigured || hasStoredClientId) && (
                       <span className="git-account-configured-badge">
                         {hasStoredClientId ? t('git:account.clientIdCustomSaved') : t('git:account.clientIdBuiltIn')}
@@ -549,6 +616,32 @@ export const GitAccountSection: React.FC<GitAccountSectionProps> = ({
                   </summary>
                   <div className="git-account-client-body">
                     <p className="git-workflow-muted">{setupNote}</p>
+                    <div className="git-account-setup-links">
+                      <button
+                        type="button"
+                        className="git-account-setup-link"
+                        onClick={() => void openExternalSettings(PROVIDER_SETTINGS_URLS[account.provider])}
+                        disabled={disabled}
+                      >
+                        <ExternalLink size={11} />
+                        <span>
+                          {account.provider === 'github'
+                            ? t('git:account.openGithubApps')
+                            : t('git:account.openGitlabApps')}
+                        </span>
+                      </button>
+                      {account.provider === 'gitlab' && (
+                        <button
+                          type="button"
+                          className="git-account-setup-link"
+                          onClick={() => void copyCallbackUrl()}
+                          disabled={disabled}
+                        >
+                          {copiedCallback ? <Check size={11} /> : <Copy size={11} />}
+                          <span>{copiedCallback ? t('git:account.callbackCopied') : t('git:account.copyCallbackUrl')}</span>
+                        </button>
+                      )}
+                    </div>
                     <div className="git-account-client-row">
                       <input
                         type="text"

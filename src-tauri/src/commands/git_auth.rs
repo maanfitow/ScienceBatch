@@ -29,6 +29,11 @@ const CREDENTIAL_SOCKET_TIMEOUT: Duration = Duration::from_secs(5);
 const GITLAB_REFRESH_MARGIN_SECS: u64 = 60;
 const USER_AGENT: &str = "ScienceBatch";
 
+const DEFAULT_GITHUB_CLIENT_ID: &str = "Ov23lidCFXHDyl3wbHyL";
+const DEFAULT_GITLAB_CLIENT_ID: &str =
+    "d80a1b8f422c7e5a6a9b81b67fabc466368f41118f41671cc8c8391ab5a18ea3";
+const GITLAB_PKCE_CALLBACK_PORT: u16 = 47621;
+
 /// Internal session persisted exclusively in the OS keyring. Never serialized to disk or sent to the UI.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct StoredOAuthSession {
@@ -158,6 +163,13 @@ impl OAuthProvider {
         match self {
             Self::GitHub => option_env!("SCIENCEBATCH_GITHUB_CLIENT_ID"),
             Self::GitLab => option_env!("SCIENCEBATCH_GITLAB_CLIENT_ID"),
+        }
+    }
+
+    fn default_client_id(self) -> &'static str {
+        match self {
+            Self::GitHub => DEFAULT_GITHUB_CLIENT_ID,
+            Self::GitLab => DEFAULT_GITLAB_CLIENT_ID,
         }
     }
 }
@@ -298,17 +310,23 @@ fn resolve_configured_client_id(provider: OAuthProvider) -> Option<String> {
         }
     }
     non_empty_trimmed(provider.compile_time_client_id())
+        .or_else(|| non_empty_trimmed(Some(provider.default_client_id())))
 }
 
 fn resolve_client_id(
     provider: OAuthProvider,
     explicit_client_id: Option<String>,
 ) -> Result<String, String> {
-    if let Some(configured) = resolve_configured_client_id(provider) {
-        return Ok(configured);
+    if let Ok(runtime) = std::env::var(provider.env_var_name()) {
+        if let Some(id) = non_empty_trimmed(Some(&runtime)) {
+            return Ok(id);
+        }
     }
     if let Some(explicit) = non_empty_trimmed(explicit_client_id.as_deref()) {
         return Ok(explicit);
+    }
+    if let Some(configured) = resolve_configured_client_id(provider) {
+        return Ok(configured);
     }
     Err(format!(
         "git_auth.missing_client_id: {} OAuth client ID is not configured. Set {} or provide a client ID in ScienceBatch Git Account settings.",
@@ -732,6 +750,7 @@ pub async fn start_gitlab_pkce_flow(
                 .map_err(|error| format!("git_auth.browser_open_failed: Failed to open system browser for GitLab sign-in: {error}"))
         },
         PKCE_CALLBACK_TIMEOUT,
+        GITLAB_PKCE_CALLBACK_PORT,
     )
     .await
 }
@@ -742,6 +761,7 @@ async fn start_gitlab_pkce_flow_with<F>(
     store: &dyn SessionStore,
     open_browser: F,
     callback_timeout: Duration,
+    callback_port: u16,
 ) -> Result<GitAccountStatus, String>
 where
     F: FnOnce(&str) -> Result<(), String>,
@@ -751,9 +771,17 @@ where
     let code_challenge = pkce_code_challenge_s256(&code_verifier);
     let expected_state = random_base64url(24)?;
 
-    let listener = TcpListener::bind("127.0.0.1:0")
+    let listener = TcpListener::bind(format!("127.0.0.1:{callback_port}"))
         .await
-        .map_err(|error| format!("git_auth.callback_listener_failed: Failed to bind local OAuth callback listener: {error}"))?;
+        .map_err(|error| {
+            if callback_port != 0 {
+                format!(
+                    "git_auth.callback_listener_failed: Failed to bind local OAuth callback listener on 127.0.0.1:{callback_port}: {error}"
+                )
+            } else {
+                format!("git_auth.callback_listener_failed: Failed to bind local OAuth callback listener: {error}")
+            }
+        })?;
     let port = listener
         .local_addr()
         .map_err(|error| format!("git_auth.callback_listener_failed: Failed to inspect local OAuth callback port: {error}"))?
@@ -1016,8 +1044,8 @@ async fn refresh_gitlab_session_if_needed(
         return Ok(session);
     };
 
-    let client_id = resolve_configured_client_id(OAuthProvider::GitLab)
-        .or_else(|| non_empty_trimmed(session.client_id.as_deref()));
+    let client_id = non_empty_trimmed(session.client_id.as_deref())
+        .or_else(|| resolve_configured_client_id(OAuthProvider::GitLab));
 
     let mut body = format!(
         "grant_type=refresh_token&refresh_token={}",
@@ -2096,6 +2124,7 @@ mod tests {
                 Ok(())
             },
             Duration::from_secs(5),
+            0,
         )
         .await
         .unwrap();

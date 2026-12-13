@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { normalizeLanguage, setAppLanguage } from '../i18n';
 import { RecentProject } from '../types';
+import scienceBatchIcon from '../assets/sciencebatch-icon.png';
 
 export type { RecentProject };
 
@@ -65,12 +66,15 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
       </div>
       <div className="welcome-hero">
         <div className="welcome-logo-badge">
-          <span className="welcome-logo-chip welcome-logo-latex">
-            <FileText size={26} />
-          </span>
-          <span className="welcome-logo-chip welcome-logo-typst">
-            <FileCode size={26} />
-          </span>
+          <img
+            src={scienceBatchIcon}
+            alt=""
+            aria-hidden="true"
+            className="welcome-logo-icon"
+            width={68}
+            height={68}
+            draggable={false}
+          />
         </div>
         <h1 className="welcome-title">{t('common:appStudioName')}</h1>
         <p className="welcome-subtitle">

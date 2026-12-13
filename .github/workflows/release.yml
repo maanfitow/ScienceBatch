@@ -59,6 +59,9 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Build Linux .deb bundle (offline-clean)
+        env:
+          SCIENCEBATCH_GITHUB_CLIENT_ID: ${{ vars.SCIENCEBATCH_GITHUB_CLIENT_ID }}
+          SCIENCEBATCH_GITLAB_CLIENT_ID: ${{ vars.SCIENCEBATCH_GITLAB_CLIENT_ID }}
         run: pnpm tauri build --bundles deb
 
       - name: Prepare Pandoc 3.14 for portable AppImage
@@ -88,6 +91,8 @@ jobs:
       - name: Build Linux portable AppImage (with bundled Pandoc)
         env:
           APPIMAGE_EXTRACT_AND_RUN: '1'
+          SCIENCEBATCH_GITHUB_CLIENT_ID: ${{ vars.SCIENCEBATCH_GITHUB_CLIENT_ID }}
+          SCIENCEBATCH_GITLAB_CLIENT_ID: ${{ vars.SCIENCEBATCH_GITLAB_CLIENT_ID }}
         run: pnpm tauri build --bundles appimage --config src-tauri/target/pandoc-portable/appimage-config.json
 
       - name: Stage Linux release artifacts
@@ -165,6 +170,9 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Build Windows bundles (.exe, .msi)
+        env:
+          SCIENCEBATCH_GITHUB_CLIENT_ID: ${{ vars.SCIENCEBATCH_GITHUB_CLIENT_ID }}
+          SCIENCEBATCH_GITLAB_CLIENT_ID: ${{ vars.SCIENCEBATCH_GITLAB_CLIENT_ID }}
         shell: pwsh
         run: |
           $tauriConfig = Get-Content -Raw "src-tauri/tauri.conf.json" | ConvertFrom-Json

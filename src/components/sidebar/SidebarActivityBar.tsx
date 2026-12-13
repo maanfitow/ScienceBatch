@@ -5,6 +5,7 @@ import {
   Search, 
   ListTree, 
   GitBranch,
+  Cloud,
   PackageSearch,
   MoveUp, 
   MoveDown, 
@@ -35,6 +36,10 @@ const TOOLS_CONFIG: Record<SidebarToolId, ToolMeta> = {
     id: 'git',
     icon: GitBranch,
     shortcut: 'Ctrl+Shift+G',
+  },
+  remote: {
+    id: 'remote',
+    icon: Cloud,
   },
   dependencies: {
     id: 'dependencies',

@@ -6,7 +6,7 @@ import { ArrowDownToLine, ArrowUpFromLine, ExternalLink, GitCommitHorizontal, Gi
 import { GitAccountStatus, GitOperationResult, GitProvider, GitProviderRepo, GitRepositoryInfo } from '../../types/git';
 import { GitOperationKind, GitOperationFailure, useGitOperation } from '../../hooks/useGitOperation';
 import { GitAccountSection } from './GitAccountSection';
-import { GitProviderIcon } from './GitProviderIcon';
+import { GitProviderIcon, providerForRemoteUrl } from './GitProviderIcon';
 import { translateBackendError, translateGitOperationError, translateGitProgress } from '../../i18n/backendMessages';
 import './gitWorkflows.css';
 
@@ -40,15 +40,6 @@ const safeRemoteLabel = (remoteUrl: string) => {
     for (const key of [...url.searchParams.keys()]) if (/token|password|secret|auth|key/i.test(key)) url.searchParams.set(key, '[redacted]');
     return url.toString();
   } catch { return remoteUrl.replace(/(https?:\/\/)[^/@\s]+@/i, '$1[redacted]@'); }
-};
-
-const getRemoteHost = (remoteUrl: string) => {
-  try { return new URL(remoteUrl).hostname.toLowerCase(); }
-  catch { return remoteUrl.match(/^(?:[^@]+@)?([^:/]+):/)?.[1]?.toLowerCase() || ''; }
-};
-const providerForRemoteUrl = (remoteUrl: string): 'github' | 'gitlab' | 'git' => {
-  const host = getRemoteHost(remoteUrl);
-  return host === 'github.com' ? 'github' : host === 'gitlab.com' ? 'gitlab' : 'git';
 };
 
 export const GitWorkflowControls: React.FC<GitWorkflowControlsProps> = ({ projectRoot, hasUnsavedChanges, disabled = false, onRefresh, onBranchChanged, onRepositoryRootChange, onWorktreeUpdateBusyChange, onOperationBusyChange }) => {

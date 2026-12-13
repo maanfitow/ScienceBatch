@@ -11,6 +11,7 @@
       "files": "Project Files",
       "search": "Search in Files",
       "git": "Source Control (Git)",
+      "remote": "Remote & Accounts",
       "dependencies": "Dependencies",
       "outline": "Outline & Structure"
     },
