@@ -53,6 +53,7 @@ base64 = "0.22"
 keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service"] }
 urlencoding = "2.1"
 rmcp = { version = "=3.5.1", default-features = false, features = ["server", "client", "macros", "transport-io", "transport-child-process"] }
+rmcp-macros = "=3.5.1"
 tokio-util = { version = "0.7", features = ["rt"] }
 schemars = { version = "1", features = ["derive"] }
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_System_Threading", "Win32_Storage_FileSystem"] }

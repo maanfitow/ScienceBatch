@@ -11,6 +11,7 @@ dist-ssr/
 target/
 src-tauri/target/
 Cargo.lock
+!src-tauri/Cargo.lock
 
 # Tauri build artifacts
 src-tauri/gen/
