@@ -1,0 +1,57 @@
+# Changelog
+
+All notable changes to ScienceBatch are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.7.0] - 2026-12-13
+
+### Added
+- **PDF-guided editable Word (`.docx`) export via Pandoc 3.14:**
+  - Discovery precedence (`Bundled` > `Managed` > system `PATH`, validating Pandoc `>= 3.1.2`).
+  - SHA-256-verified managed Pandoc 3.14 installer (`install_managed_pandoc`, `cancel_pandoc_install`, `remove_managed_pandoc`) and **Export Tools** management inside Project Resources and Settings.
+  - High-fidelity LaTeX and Typst `.docx` conversion (`export_project_to_docx`) with isolated PDF reference compile, bibliography/CSL support, and RAII staging with zero workspace intermediates.
+  - Mandatory Pandoc 3.14 bundling + GPLv2+ license notices (`THIRD_PARTY_LICENSES/`) in portable builds (Linux `.AppImage` and Windows portable `.zip`) and optional Windows NSIS post-install download prompt (`src-tauri/nsis/hooks.nsh`), keeping `.deb` and `.msi` installers at `+0 MB` base bloat.
+- **Actionable export success toasts:** Redesigned `ExportSuccessToast` showing filename and recessed output directory path with **Open file** (`open_exported_file`) and **Show in folder** (`reveal_in_file_manager`) actions across PDF, ZIP, and DOCX exports.
+- **Left Activity Bar `Remote & Accounts` panel (`RemotePanel.tsx`):**
+  - Dedicated Activity Bar tool alongside Files, Search, Git, Dependencies, and Outline.
+  - 1-click browser redirect for GitHub Device Flow (auto-copying the device code, opening verification URL once, with separate **Copy code** and **Open** controls) and GitLab OAuth2 PKCE (listening on deterministic loopback `127.0.0.1:47621/callback`), with built-in public desktop Client IDs, OS `keyring` persistence, repository creation/linking, and clickable browser links.
+- **Finalized ScienceBatch brand icons:** Replaced placeholder icons across `src-tauri/icons/`, `public/icon.png` favicon, and the `WelcomeScreen` hero logo, upgrading Tauri's embedded X11 runtime icon to `128x128`.
+- **Reorganized pre-1.0 roadmap (`docs/ROADMAP.md`):** Scheduled `v0.8.0` (`sciencebatch-core` decoupled workspace crate for a separate Android/Kotlin repository), `v0.9.0` (embedded side-panel agent terminal/MCP hub + inline document comments), and `v0.10.0` (Google Drive differential sync + macOS parity) ahead of `v1.0.0`.
+
+### Fixed
+- **Viewport overflow & missing muted CSS in Git modals:** Constrained `CloneRepositoryModal` height with internal body scrolling (`cloneRepository.css`), added `.git-workflow-muted` styling (`gitWorkflows.css`), collapsed the advanced OAuth Client ID disclosure by default, and added clickable setup links.
+- **Windows Git workflow test parity:** Canonicalized temporary repository paths in Rust Git workflow tests (`c47b9b7`) for Windows 8.3 short-path parity.
+- **Export & localization hardening:** Complete `en` and `es` localization parity (`2,410` keys across `8` namespaces) and Windows `/select` verbatim path handling in `reveal_in_file_manager`.
+
+### Known Platform Limits
+- **macOS:** Deferred until `v0.10.0`.
+- **Windows native QA:** Post-release interactive verification on Windows hardware remains tracked for WebView2 zoom/PDF virtualization (`0.6.1`), NSIS Pandoc hook + portable `.zip` `.docx` export, and hosted GitHub/GitLab OAuth operations.
+
+## [0.6.1] - 2026-12-04
+
+*(Retagged from `v1.0.0-beta.2`.)*
+
+### Added
+- **PDF preview resource control:** Capped `window.devicePixelRatio` at `2.0` in `PdfView.tsx` and `ImageViewerModal.tsx` and added `IntersectionObserver`-based lazy page virtualization with bounded adjacent buffers and off-screen canvas backing-store teardown (`pdfRenderingHelpers.ts`).
+- **Starter LaTeX template polish:** Adjusted starter LaTeX tables to fit cleanly within page bounds.
+
+### Fixed
+- **Windows release pipeline:** Skipped WiX `.msi` bundling on non-numeric prerelease tags and resolved Windows compiler warnings.
+
+## [0.6.0] - 2026-12-04
+
+*(Retagged from `v1.0.0-beta.1`.)*
+
+### Added
+- **100% offline UI hardening & strict Tauri CSP:** Bundled `@fontsource/inter` and `@fontsource/jetbrains-mono`, local Monaco Editor workers, and local PDF.js CMaps under explicit CSP in `tauri.conf.json`.
+- **Bilingual English & Spanish localization (`en` / `es`):** Full Layers A–C coverage across React UI, structured Rust IPC progress/error/diagnostic codes, editor linter/completions, offline Monaco NLS, and bilingual starter templates.
+- **Unified App Settings, custom keymaps & OS font discovery:** Centralized settings modal, customizable shortcuts, UI zoom controls, and system font listing.
+- **GitHub Releases update notifier & multi-OS CI/release workflows:** Offline-respecting Rust backend update check (`updates.rs`) plus GitHub Actions CI and release workflows for Linux (`.deb`, `.AppImage`) and Windows (`.exe`, `.msi`, portable `.zip`).
+- **GitHub & GitLab OAuth foundation (`git_auth.rs`):** OS `keyring` session storage, ephemeral loopback credential helper (`sciencebatch-cli --git-credential`), secret redaction, and repository picker/creator UI.
+- **Linux production build & native Tauri QA sign-off:** Validated `.deb` and `.AppImage` offline smoke tests, PDF preview zoom continuity, Writing Ribbon, Git push lock handling, and Project Resources progress/cancel/resume/cache pruning on Linux.
+- **Core desktop & automation foundation:** Local multi-file LaTeX (Tectonic) and Typst RAM VFS compilation, central workspace tabs, local Git staging/branches/commits/remotes/transfer, headless `sciencebatch-cli`, local stdio MCP server, and 8 versioned Agent Skills.
+
+[0.7.0]: https://github.com/maanfitow/ScienceBatch/compare/v0.6.1...v0.7.0
+[0.6.1]: https://github.com/maanfitow/ScienceBatch/compare/v0.6.0...v0.6.1
+[0.6.0]: https://github.com/maanfitow/ScienceBatch/releases/tag/v0.6.0
