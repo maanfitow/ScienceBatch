@@ -9,9 +9,11 @@ import type {
 
 type BaseResourcesModel = ReturnType<typeof useProjectResources>;
 
+export type ProjectResourcesTab = 'project' | 'cache' | 'tools';
+
 export type ResourcesModel = Omit<BaseResourcesModel, 'modalTab' | 'setModalTab' | 'prepare'> & {
-  modalTab?: 'project' | 'cache';
-  setModalTab?: (tab: 'project' | 'cache') => void;
+  modalTab?: ProjectResourcesTab;
+  setModalTab?: (tab: ProjectResourcesTab) => void;
   prepare: () => Promise<boolean | void>;
 };
 

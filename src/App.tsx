@@ -19,6 +19,7 @@ import { SidebarActivityBar, SidebarContentPanels } from './components/sidebar';
 import { WritingRibbon } from './components/writing/WritingRibbon';
 
 import { useRecentProjects, useCompiler, useExport, useProject, useProjectResources, useSidebar, useUpdateNotifier } from './hooks';
+import { usePandoc } from './hooks/usePandoc';
 import { useGitOperation } from './hooks/useGitOperation';
 import { useWorkspaceAutomation } from './hooks/useWorkspaceAutomation';
 import { useTheme } from './themes/ThemeContext';
@@ -152,6 +153,7 @@ export const App: React.FC = () => {
 
   const compiler = useCompiler({ defaultZoomPercent: settings.preview.defaultZoomPercent });
   const exportService = useExport();
+  const pandoc = usePandoc();
   const updateNotifier = useUpdateNotifier();
   const compileWorkspaceDelegateRef = React.useRef<() => Promise<void>>(async () => undefined);
   const compileForProject = useCallback(async () => {
@@ -1035,6 +1037,42 @@ export const App: React.FC = () => {
 
   const handleCompileCurrent = () => { void compileLiveWorkspace(); };
 
+  const handleExportDocx = useCallback(() => {
+    void exportService.exportDocx({
+      projectRoot: project.projectRoot,
+      projectName: project.projectName,
+      mainFile: workspaceSnapshot?.mainFile ?? project.mainFilePath ?? project.activeFilePath ?? (project.engine === 'typst' ? 'main.typ' : 'main.tex'),
+      sourceCode: project.sourceCode,
+      overlays: workspaceSnapshot?.overlays,
+      engine: project.engine,
+      referenceDoc: pandoc.referenceDocPath,
+      pdfBytes: compiler.pdfBytes,
+      templateAssets: workspaceSnapshot?.templateAssets ?? project.templateAssets ?? null,
+    });
+  }, [
+    compiler.pdfBytes,
+    exportService,
+    pandoc.referenceDocPath,
+    project.activeFilePath,
+    project.engine,
+    project.mainFilePath,
+    project.projectName,
+    project.projectRoot,
+    project.sourceCode,
+    project.templateAssets,
+    workspaceSnapshot?.mainFile,
+    workspaceSnapshot?.overlays,
+    workspaceSnapshot?.templateAssets,
+  ]);
+
+  const handleOpenWordExportSetup = useCallback(() => {
+    if (viewMode === 'editor') {
+      projectResources.open('tools');
+    } else {
+      openSettingsModal('resources');
+    }
+  }, [openSettingsModal, projectResources, viewMode]);
+
   return (
     <div className="app-layout">
       {/* Top Desktop Menu Bar */}
@@ -1094,6 +1132,9 @@ export const App: React.FC = () => {
         }}
         onCheckForUpdates={() => { void updateNotifier.checkForUpdates({ silent: false }); }}
         isCheckingForUpdates={updateNotifier.isChecking}
+        pandoc={pandoc}
+        onExportDocx={handleExportDocx}
+        onOpenWordExportSetup={handleOpenWordExportSetup}
       />
 
       {/* Main Workspace Toolbar (Shown only in editor mode) */}
@@ -1118,6 +1159,9 @@ export const App: React.FC = () => {
           onToggleSidebar={sidebar.toggleSidebar}
           hasOpenProject={project.projectRoot !== null}
           keymaps={settings.keymaps}
+          pandoc={pandoc}
+          onExportDocx={handleExportDocx}
+          onOpenWordExportSetup={handleOpenWordExportSetup}
         />
       )}
 
@@ -1329,7 +1373,8 @@ export const App: React.FC = () => {
         isOpen={isSettingsModalOpen}
         initialTab={settingsModalInitialTab}
         onClose={handleCloseSettingsModal}
-        resources={projectResources}
+        resources={viewMode === 'editor' ? projectResources : undefined}
+        pandoc={pandoc}
         projectName={projectResources.activeWorkspaceLabel?.projectName ?? project.projectName}
         engine={project.engine}
         onRecompile={handleCompileCurrent}

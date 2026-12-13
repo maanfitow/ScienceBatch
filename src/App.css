@@ -1568,6 +1568,88 @@ html, body, #root {
   color: var(--text-primary);
 }
 
+.toolbar-item-title-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.export-beta-badge {
+  font-size: 9px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  line-height: 1.2;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent-primary) 16%, transparent);
+  color: var(--accent-primary);
+  border: 1px solid color-mix(in srgb, var(--accent-primary) 35%, transparent);
+  flex-shrink: 0;
+}
+
+.export-docx-menu-item-wrap {
+  position: relative;
+  width: 100%;
+}
+
+.export-docx-hint-popover {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(4px);
+  transition: opacity 0.14s ease, transform 0.14s ease;
+  position: absolute;
+  top: -4px;
+  right: calc(100% + 12px);
+  width: 280px;
+  z-index: 200;
+  background-color: var(--menu-bg);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
+  padding: 9px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  text-align: left;
+}
+
+.export-docx-menu-item-wrap.is-menubar .export-docx-hint-popover {
+  left: calc(100% + 12px);
+  right: auto;
+  transform: translateX(-4px);
+}
+
+.export-docx-menu-item-wrap:hover .export-docx-hint-popover,
+.export-docx-menu-item-wrap:focus-within .export-docx-hint-popover {
+  opacity: 1;
+  transform: translateX(0);
+}
+
+.export-docx-hint-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--text-primary);
+}
+
+.export-docx-hint-body {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.42;
+  color: var(--text-secondary);
+  white-space: normal;
+}
+
+.export-docx-hint-req {
+  margin: 2px 0 0;
+  font-size: 10.5px;
+  line-height: 1.35;
+  color: var(--status-warning);
+  white-space: normal;
+}
+
 .toolbar-item-desc {
   font-size: 10.5px;
   color: var(--text-muted);
@@ -1582,6 +1664,73 @@ html, body, #root {
 .item-disabled {
   opacity: 0.45;
   cursor: not-allowed !important;
+}
+
+.icon-docx {
+  color: var(--accent-primary);
+}
+
+.toolbar-export-footer-hint {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 6px 8px;
+}
+
+.toolbar-export-footer-copy {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+
+.toolbar-export-footer-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.toolbar-export-setup-btn,
+.toolbar-export-recheck-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 9px;
+  border-radius: 5px;
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.toolbar-export-setup-btn {
+  border: 1px solid var(--btn-compile-border, var(--btn-compile-bg));
+  background: var(--btn-compile-bg);
+  color: var(--btn-compile-fg);
+}
+
+.toolbar-export-setup-btn:hover {
+  background: var(--btn-compile-hover, var(--btn-compile-bg));
+}
+
+.toolbar-export-recheck-btn {
+  border: 1px solid var(--border-color);
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+}
+
+.toolbar-export-recheck-btn:hover:not(:disabled) {
+  border-color: var(--border-focus);
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.toolbar-export-recheck-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 /* ==========================================================================
@@ -5944,4 +6093,164 @@ html, body, #root {
 
 [data-sonner-toaster] [data-sonner-toast][data-type='info'] [data-icon] {
   color: var(--status-info) !important;
+}
+
+/* Actionable Export Success Toast */
+[data-sonner-toaster] [data-sonner-toast].export-success-toast {
+  align-items: flex-start !important;
+  padding: 14px 16px !important;
+  gap: 10px !important;
+}
+
+[data-sonner-toaster] [data-sonner-toast].export-success-toast [data-icon] {
+  margin-top: 2px;
+}
+
+[data-sonner-toaster] [data-sonner-toast].export-success-toast [data-content] {
+  min-width: 0;
+  width: 100%;
+  gap: 6px;
+}
+
+[data-sonner-toaster] [data-sonner-toast].export-success-toast [data-title] {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+}
+
+[data-sonner-toaster] [data-sonner-toast].export-success-toast [data-description] {
+  min-width: 0;
+  width: 100%;
+}
+
+.export-toast-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  margin-top: 2px;
+}
+
+.export-toast-path {
+  background: var(--bg-primary);
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  padding: 6px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.export-toast-filename {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.export-toast-dir {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  line-height: 1.35;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.export-toast-warning {
+  font-size: 11.5px;
+  line-height: 1.38;
+  color: var(--status-warning);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.export-toast-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+
+.export-toast-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, opacity 0.12s ease;
+}
+
+.export-toast-btn svg {
+  pointer-events: none;
+  flex-shrink: 0;
+}
+
+.export-toast-btn span {
+  pointer-events: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.export-toast-btn:active:not(:disabled) {
+  opacity: 0.85;
+}
+
+.export-toast-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.export-toast-btn:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 1px;
+}
+
+.export-toast-btn-primary {
+  background: var(--status-success-bg);
+  color: var(--text-primary);
+  border: 1px solid var(--status-success-border);
+}
+
+.export-toast-btn-primary svg {
+  color: var(--status-success);
+}
+
+.export-toast-btn-primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--status-success) 16%, var(--status-success-bg));
+  border-color: var(--status-success);
+}
+
+.export-toast-btn-secondary {
+  background: transparent;
+  color: var(--text-secondary);
+  border: 1px solid var(--border-color);
+}
+
+.export-toast-btn-secondary:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: var(--control-border);
+  color: var(--text-primary);
 }

@@ -11,9 +11,12 @@ import {
   Package,
   RefreshCw,
   Search,
+  Wrench,
   X,
 } from 'lucide-react';
 import type { ResourceRequirement } from '../types/projectResources';
+import type { PandocModel } from '../hooks/usePandoc';
+import { PandocToolSection } from './PandocToolSection';
 import {
   availabilityLabel,
   availabilityTone,
@@ -26,12 +29,14 @@ import {
   partitionUnknownItems,
   requirementRows,
   splitCachePath,
+  type ProjectResourcesTab,
   type ResourcesModel,
 } from './resourceUtils';
 import './projectResources.css';
 
 export interface ProjectResourcesContentProps {
   resources: ResourcesModel;
+  pandoc?: PandocModel;
   projectName: string;
   engine?: 'latex' | 'typst';
   onClose?: () => void;
@@ -42,6 +47,7 @@ export interface ProjectResourcesContentProps {
 
 export const ProjectResourcesContent: React.FC<ProjectResourcesContentProps> = ({
   resources,
+  pandoc,
   projectName,
   engine,
   onClose,
@@ -51,17 +57,19 @@ export const ProjectResourcesContent: React.FC<ProjectResourcesContentProps> = (
 }) => {
   const { t } = useTranslation(['resources', 'common']);
 
-  const [localTab, setLocalTab] = useState<'project' | 'cache'>('project');
+  const [localTab, setLocalTab] = useState<ProjectResourcesTab>('project');
   const [isInspectOpen, setIsInspectOpen] = useState(false);
   const [cacheFilter, setCacheFilter] = useState('');
   const [selectedPaths, setSelectedPaths] = useState<string[]>([]);
   const [confirmRemoval, setConfirmRemoval] = useState(false);
 
   const isActive = embedded || resources.isOpen;
-  const activeTab = resources.modalTab ?? localTab;
-  const setActiveTab = (tab: 'project' | 'cache') => {
-    setLocalTab(tab);
-    resources.setModalTab?.(tab);
+  const requestedTab = resources.modalTab ?? localTab;
+  const activeTab: ProjectResourcesTab = requestedTab === 'tools' && !pandoc ? 'project' : requestedTab;
+  const setActiveTab = (tab: ProjectResourcesTab) => {
+    const nextTab = tab === 'tools' && !pandoc ? 'project' : tab;
+    setLocalTab(nextTab);
+    resources.setModalTab?.(nextTab);
   };
 
   useEffect(() => {
@@ -357,6 +365,20 @@ export const ProjectResourcesContent: React.FC<ProjectResourcesContentProps> = (
             <HardDrive size={14} aria-hidden="true" />
             <span>{t('resources:dialog.cacheTab')}</span>
           </button>
+          {pandoc && (
+            <button
+              type="button"
+              role="tab"
+              id="project-resources-tab-tools"
+              aria-selected={activeTab === 'tools'}
+              aria-controls="project-resources-panel-tools"
+              className={`project-resources-tab ${activeTab === 'tools' ? 'active' : ''}`}
+              onClick={() => setActiveTab('tools')}
+            >
+              <Wrench size={14} aria-hidden="true" />
+              <span>{t('resources:dialog.toolsTab')}</span>
+            </button>
+          )}
         </div>
 
         {activeTab === 'project' ? (
@@ -680,6 +702,27 @@ export const ProjectResourcesContent: React.FC<ProjectResourcesContentProps> = (
               </footer>
             )}
           </>
+        ) : activeTab === 'tools' && pandoc ? (
+          <>
+            <div
+              id="project-resources-panel-tools"
+              role="tabpanel"
+              aria-labelledby="project-resources-tab-tools"
+              className="project-resources-body"
+            >
+              <PandocToolSection pandoc={pandoc} />
+            </div>
+            {!embedded && onClose && (
+              <footer className="project-resources-footer">
+                <span className="project-resources-selection-summary" />
+                <div className="project-resources-footer-actions">
+                  <button type="button" className="project-resources-secondary" onClick={onClose}>
+                    {t('common:actions.done')}
+                  </button>
+                </div>
+              </footer>
+            )}
+          </>
         ) : (
           <>
             <div
@@ -943,6 +986,7 @@ export const ProjectResourcesContent: React.FC<ProjectResourcesContentProps> = (
 
 export interface ProjectResourcesDialogProps {
   resources: ResourcesModel;
+  pandoc?: PandocModel;
   projectName: string;
   engine?: 'latex' | 'typst';
   onClose: () => void;
@@ -952,6 +996,7 @@ export interface ProjectResourcesDialogProps {
 
 export const ProjectResourcesDialog: React.FC<ProjectResourcesDialogProps> = ({
   resources,
+  pandoc,
   projectName,
   engine,
   onClose,
@@ -1034,6 +1079,7 @@ export const ProjectResourcesDialog: React.FC<ProjectResourcesDialogProps> = ({
       >
         <ProjectResourcesContent
           resources={resources}
+          pandoc={pandoc}
           projectName={projectName}
           engine={engine}
           onClose={onClose}

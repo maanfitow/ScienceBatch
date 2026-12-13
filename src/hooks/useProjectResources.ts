@@ -72,7 +72,7 @@ export function useProjectResources(
   isSnapshotCurrent: (fingerprint: string) => boolean,
 ) {
   const [isOpen, setIsOpen] = useState(false);
-  const [modalTab, setModalTab] = useState<'project' | 'cache'>('project');
+  const [modalTab, setModalTab] = useState<'project' | 'cache' | 'tools'>('project');
   const [plan, setPlan] = useState<ResourcePlanSummary | null>(null);
   const [recovery, setRecovery] = useState<{ fingerprint: string; paths: string[] } | null>(null);
   const [plannedFingerprint, setPlannedFingerprint] = useState<string | null>(null);
@@ -292,8 +292,8 @@ export function useProjectResources(
   }, [analysisTargetIsCurrent, refreshPlan, selection, snapshot]);
   analyzeRef.current = analyze;
 
-  const open = useCallback((tab?: 'project' | 'cache' | SyntheticEvent) => {
-    const nextTab = tab === 'cache' ? 'cache' : 'project';
+  const open = useCallback((tab?: 'project' | 'cache' | 'tools' | SyntheticEvent) => {
+    const nextTab = tab === 'cache' ? 'cache' : tab === 'tools' ? 'tools' : 'project';
     if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
       const active = document.activeElement;
       focusReturnRef.current = active.closest('.menu-item-wrapper')?.querySelector<HTMLElement>('.menu-button') ?? active;

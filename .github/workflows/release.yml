@@ -58,10 +58,37 @@ jobs:
       - name: Install JavaScript dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build Linux bundles (.deb, .AppImage)
+      - name: Build Linux .deb bundle (offline-clean)
+        run: pnpm tauri build --bundles deb
+
+      - name: Prepare Pandoc 3.14 for portable AppImage
+        run: |
+          mkdir -p src-tauri/target/pandoc-portable
+          curl -fsSL "https://github.com/jgm/pandoc/releases/download/3.14/pandoc-3.14-linux-amd64.tar.gz" -o src-tauri/target/pandoc-portable/pandoc.tar.gz
+          echo "c5f4720cdefb3f7bdc5d07202ef579feef0d1370773c873804dd8fdaa8c4f1b8  src-tauri/target/pandoc-portable/pandoc.tar.gz" | sha256sum -c -
+          tar -xzf src-tauri/target/pandoc-portable/pandoc.tar.gz --strip-components=2 -C src-tauri/target/pandoc-portable "pandoc-3.14/bin/pandoc"
+          chmod +x src-tauri/target/pandoc-portable/pandoc
+          rm -f src-tauri/target/pandoc-portable/pandoc.tar.gz
+          cat > src-tauri/target/pandoc-portable/appimage-config.json <<'EOF'
+          {
+            "bundle": {
+              "linux": {
+                "appimage": {
+                  "files": {
+                    "usr/bin/pandoc": "target/pandoc-portable/pandoc",
+                    "usr/share/licenses/sciencebatch/PANDOC-GPL-2.0.txt": "../THIRD_PARTY_LICENSES/PANDOC-GPL-2.0.txt",
+                    "usr/share/licenses/sciencebatch/PANDOC-NOTICE.txt": "../THIRD_PARTY_LICENSES/PANDOC-NOTICE.txt"
+                  }
+                }
+              }
+            }
+          }
+          EOF
+
+      - name: Build Linux portable AppImage (with bundled Pandoc)
         env:
           APPIMAGE_EXTRACT_AND_RUN: '1'
-        run: pnpm tauri build --bundles deb,appimage
+        run: pnpm tauri build --bundles appimage --config src-tauri/target/pandoc-portable/appimage-config.json
 
       - name: Stage Linux release artifacts
         run: |
@@ -177,6 +204,26 @@ jobs:
 
           Copy-Item -Path "src-tauri/target/release/sciencebatch.exe" -Destination $portableStage -Force
           Copy-Item -Path "src-tauri/target/release/sciencebatch-cli.exe" -Destination $portableStage -Force
+
+          $pandocZip = Join-Path $env:RUNNER_TEMP "pandoc-3.14-windows-x86_64.zip"
+          $pandocExtract = Join-Path $env:RUNNER_TEMP "pandoc-3.14-extract"
+          $expectedSha = "0144B96E8C7B023FD382EC5EF5BDC475E873F1019D6FA72502492DF2C9A94A3B"
+          Invoke-WebRequest -Uri "https://github.com/jgm/pandoc/releases/download/3.14/pandoc-3.14-windows-x86_64.zip" -OutFile $pandocZip -UseBasicParsing
+          $actualSha = (Get-FileHash -Path $pandocZip -Algorithm SHA256).Hash.ToUpperInvariant()
+          if ($actualSha -ne $expectedSha) {
+            throw "Pandoc Windows archive SHA-256 mismatch: expected $expectedSha, got $actualSha"
+          }
+          New-Item -ItemType Directory -Force -Path $pandocExtract | Out-Null
+          Expand-Archive -Path $pandocZip -DestinationPath $pandocExtract -Force
+          $pandocExe = Get-ChildItem -Path $pandocExtract -Filter "pandoc.exe" -Recurse -File | Select-Object -First 1
+          if (-not $pandocExe) {
+            throw "pandoc.exe not found inside Pandoc Windows archive"
+          }
+          Copy-Item -Path $pandocExe.FullName -Destination (Join-Path $portableStage "pandoc.exe") -Force
+          $licenseDest = Join-Path $portableStage "THIRD_PARTY_LICENSES"
+          New-Item -ItemType Directory -Force -Path $licenseDest | Out-Null
+          Copy-Item -Path "THIRD_PARTY_LICENSES/PANDOC-GPL-2.0.txt" -Destination $licenseDest -Force
+          Copy-Item -Path "THIRD_PARTY_LICENSES/PANDOC-NOTICE.txt" -Destination $licenseDest -Force
 
           $refLabel = "${{ github.ref_name }}" -replace '[^A-Za-z0-9._-]', '-'
           $zipPath = Join-Path $releaseAssets "ScienceBatch-$refLabel-windows-x64-portable.zip"

@@ -466,6 +466,51 @@ fn encode_file_uri(path: &Path) -> String {
     encoded
 }
 
+const ALLOWED_EXPORT_OPEN_EXTENSIONS: &[&str] = &["pdf", "docx", "zip"];
+
+fn normalize_os_launch_path(path: &Path) -> String {
+    let raw = path.to_string_lossy();
+    if let Some(unc) = raw.strip_prefix(r"\\?\UNC\") {
+        return format!(r"\\{unc}");
+    }
+    if let Some(stripped) = raw.strip_prefix(r"\\?\") {
+        return stripped.to_string();
+    }
+    raw.into_owned()
+}
+
+fn validate_exported_file_path(path: &str) -> Result<PathBuf, String> {
+    if path.trim().is_empty() || path.contains('\0') {
+        return Err(
+            "files.empty_path: Path must be non-empty and cannot contain NUL bytes.".to_string(),
+        );
+    }
+
+    let target = Path::new(path);
+    if !target.exists() {
+        return Err(format!("files.path_not_found: Path does not exist: '{path}'"));
+    }
+    if !target.is_file() {
+        return Err(format!(
+            "files.not_a_file: Path is not a regular file: '{path}'"
+        ));
+    }
+
+    let ext = target
+        .extension()
+        .and_then(|value| value.to_str())
+        .map(|value| value.to_ascii_lowercase())
+        .unwrap_or_default();
+
+    if !ALLOWED_EXPORT_OPEN_EXTENSIONS.contains(&ext.as_str()) {
+        return Err(format!(
+            "files.unsupported_file_type: Opening '.{ext}' files is not supported by this command."
+        ));
+    }
+
+    Ok(std::fs::canonicalize(target).unwrap_or_else(|_| target.to_path_buf()))
+}
+
 /// Reveals and selects a file or directory in the operating system's file manager.
 #[command]
 pub async fn reveal_in_file_manager(path: String) -> Result<(), String> {
@@ -479,12 +524,14 @@ pub async fn reveal_in_file_manager(path: String) -> Result<(), String> {
             return Err(format!("files.not_found: Path does not exist: '{path}'"));
         }
         let canonical = std::fs::canonicalize(target).unwrap_or_else(|_| target.to_path_buf());
-        let path_str = canonical.to_string_lossy().to_string();
+        let path_str = normalize_os_launch_path(&canonical);
 
         #[cfg(target_os = "windows")]
         {
+            use std::os::windows::process::CommandExt;
+
             std::process::Command::new("explorer")
-                .arg(format!("/select,{path_str}"))
+                .raw_arg(format!("/select,\"{}\"", path_str.replace('"', "\"\"")))
                 .spawn()
                 .map_err(|e| format!("files.reveal_failed: Failed to reveal '{path_str}' in Explorer: {e}"))?;
             return Ok(());
@@ -502,9 +549,11 @@ pub async fn reveal_in_file_manager(path: String) -> Result<(), String> {
         #[cfg(target_os = "linux")]
         {
             let file_uri = encode_file_uri(&canonical);
-            let dbus_spawn = std::process::Command::new("dbus-send")
+            let dbus_ok = std::process::Command::new("dbus-send")
                 .args([
                     "--session",
+                    "--print-reply",
+                    "--reply-timeout=3000",
                     "--dest=org.freedesktop.FileManager1",
                     "--type=method_call",
                     "/org/freedesktop/FileManager1",
@@ -512,9 +561,11 @@ pub async fn reveal_in_file_manager(path: String) -> Result<(), String> {
                     &format!("array:string:{file_uri}"),
                     "string:",
                 ])
-                .spawn();
+                .output()
+                .map(|output| output.status.success())
+                .unwrap_or(false);
 
-            if dbus_spawn.is_ok() {
+            if dbus_ok {
                 return Ok(());
             }
 
@@ -542,6 +593,20 @@ pub async fn reveal_in_file_manager(path: String) -> Result<(), String> {
     })
     .await
     .map_err(|e| format!("files.task_failed: Reveal task failed: {e}"))?
+}
+
+/// Opens an exported PDF, DOCX, or ZIP file with the OS default application.
+#[command]
+pub async fn open_exported_file(path: String) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || {
+        let canonical = validate_exported_file_path(&path)?;
+        let launch_path = normalize_os_launch_path(&canonical);
+        open::that_detached(&launch_path).map_err(|e| {
+            format!("files.open_file_failed: Failed to open '{launch_path}': {e}")
+        })
+    })
+    .await
+    .map_err(|e| format!("files.task_failed: Open file task failed: {e}"))?
 }
 
 #[command]
@@ -869,5 +934,72 @@ mod tests {
         assert_eq!(clamp_webview_zoom(0.5), 0.75);
         assert_eq!(clamp_webview_zoom(2.5), 1.75);
         assert_eq!(clamp_webview_zoom(1.25), 1.25);
+    }
+
+    #[test]
+    fn normalize_os_launch_path_strips_windows_verbatim_prefixes() {
+        use super::normalize_os_launch_path;
+        use std::path::Path;
+
+        assert_eq!(
+            normalize_os_launch_path(Path::new(r"\\?\C:\Users\Docs\a.docx")),
+            r"C:\Users\Docs\a.docx"
+        );
+        assert_eq!(
+            normalize_os_launch_path(Path::new(r"\\?\UNC\server\share\a.pdf")),
+            r"\\server\share\a.pdf"
+        );
+        assert_eq!(
+            normalize_os_launch_path(Path::new("/home/user/a.pdf")),
+            "/home/user/a.pdf"
+        );
+    }
+
+    #[test]
+    fn validate_exported_file_path_allows_exports_and_rejects_unsafe_or_missing_targets() {
+        use super::validate_exported_file_path;
+
+        let dir = tempfile::tempdir().unwrap();
+        let pdf_path = dir.path().join("paper.pdf");
+        let docx_path = dir.path().join("paper.DOCX");
+        let zip_path = dir.path().join("bundle.zip");
+        let sh_path = dir.path().join("run.sh");
+        let exe_path = dir.path().join("app.exe");
+        let subdir = dir.path().join("nested");
+
+        std::fs::write(&pdf_path, b"%PDF").unwrap();
+        std::fs::write(&docx_path, b"PK").unwrap();
+        std::fs::write(&zip_path, b"PK").unwrap();
+        std::fs::write(&sh_path, b"#!/bin/sh").unwrap();
+        std::fs::write(&exe_path, b"MZ").unwrap();
+        std::fs::create_dir(&subdir).unwrap();
+
+        assert!(validate_exported_file_path(pdf_path.to_str().unwrap()).is_ok());
+        assert!(validate_exported_file_path(docx_path.to_str().unwrap()).is_ok());
+        assert!(validate_exported_file_path(zip_path.to_str().unwrap()).is_ok());
+
+        assert!(validate_exported_file_path("")
+            .unwrap_err()
+            .starts_with("files.empty_path:"));
+        assert!(validate_exported_file_path("   ")
+            .unwrap_err()
+            .starts_with("files.empty_path:"));
+        assert!(validate_exported_file_path("bad\0path.pdf")
+            .unwrap_err()
+            .starts_with("files.empty_path:"));
+        assert!(validate_exported_file_path(
+            dir.path().join("missing.pdf").to_str().unwrap()
+        )
+        .unwrap_err()
+        .starts_with("files.path_not_found:"));
+        assert!(validate_exported_file_path(subdir.to_str().unwrap())
+            .unwrap_err()
+            .starts_with("files.not_a_file:"));
+        assert!(validate_exported_file_path(sh_path.to_str().unwrap())
+            .unwrap_err()
+            .starts_with("files.unsupported_file_type:"));
+        assert!(validate_exported_file_path(exe_path.to_str().unwrap())
+            .unwrap_err()
+            .starts_with("files.unsupported_file_type:"));
     }
 }

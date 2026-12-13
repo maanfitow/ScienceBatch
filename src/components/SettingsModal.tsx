@@ -76,7 +76,9 @@ import {
   type EditorSmoothCaretMode,
 } from '../types/settings';
 import { ProjectResourcesContent } from './ProjectResourcesDialog';
+import { PandocExportToolSection } from './PandocToolSection';
 import type { ResourcesModel } from './resourceUtils';
+import type { PandocModel } from '../hooks/usePandoc';
 import type { UpdateCheckResult } from '../hooks/useUpdateNotifier';
 
 export type SettingsModalTab = 'general' | 'editor' | 'cursor' | 'resources' | 'keymaps' | 'json';
@@ -94,6 +96,7 @@ export interface SettingsModalProps {
   initialTab?: SettingsModalTab;
   onClose: () => void;
   resources?: ResourcesModel;
+  pandoc?: PandocModel;
   projectName?: string;
   engine?: 'latex' | 'typst';
   onRecompile?: () => void;
@@ -210,6 +213,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   initialTab = 'general',
   onClose,
   resources,
+  pandoc,
   projectName,
   engine,
   onRecompile,
@@ -1517,6 +1521,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 {resources ? (
                   <ProjectResourcesContent
                     resources={resources}
+                    pandoc={pandoc}
                     projectName={projectName ?? ''}
                     engine={engine}
                     onRecompile={onRecompile}
@@ -1525,10 +1530,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     embedded
                   />
                 ) : (
-                  <div className="settings-resources-empty">
-                    <Package size={18} aria-hidden="true" />
-                    <span>{t('menu:settings.resources.unavailable')}</span>
-                  </div>
+                  <>
+                    <div className="settings-resources-empty">
+                      <Package size={18} aria-hidden="true" />
+                      <span>{t('menu:settings.resources.unavailable')}</span>
+                    </div>
+                    {pandoc && <PandocExportToolSection pandoc={pandoc} />}
+                  </>
                 )}
               </div>
             )}

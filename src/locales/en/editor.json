@@ -307,7 +307,17 @@
     "exportZipTitle": "Export Project as ZIP Archive",
     "zipFilterName": "ZIP Archive",
     "packagingZip": "Packaging project archive...",
-    "zipExported": "Project archive exported successfully"
+    "zipExported": "Project archive exported successfully",
+    "exportDocxTitle": "Export Document as Word (.docx)",
+    "docxFilterName": "Word Document",
+    "exportingDocx": "Exporting document to Word (.docx)...",
+    "docxExported": "Word document exported successfully",
+    "docxExportedWithWarnings": "Word document exported with warnings",
+    "docxLatexMacroFallbackWarning": "Retried with LaTeX macro expansion disabled because custom preamble/package definitions could not be parsed by Pandoc.",
+    "openFile": "Open file",
+    "showInFolder": "Show in folder",
+    "openFileTooltip": "Open exported file with the default application",
+    "showInFolderTooltip": "Reveal and select the exported file in your file manager"
   },
   "resources": {
     "untitledWorkspace": "Untitled workspace",
