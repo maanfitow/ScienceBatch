@@ -71,8 +71,8 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
             alt=""
             aria-hidden="true"
             className="welcome-logo-icon"
-            width={72}
-            height={72}
+            width={68}
+            height={68}
             draggable={false}
           />
         </div>

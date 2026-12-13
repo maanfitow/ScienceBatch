@@ -17,10 +17,17 @@
     "signInWithGitlab": "Sign in with GitLab",
     "waiting": "Waiting…",
     "deviceCodePrompt": "Enter this one-time code on GitHub to authorize ScienceBatch:",
-    "copyCodeAndOpenGithub": "Copy Code & Open GitHub",
+    "copyCode": "Copy code",
+    "codeCopied": "Copied",
+    "openGithubVerification": "Open {{url}}",
     "waitingGithubAuth": "Waiting for GitHub authorization (checking every {{seconds}}s)…",
     "waitingGitlabSignIn": "Waiting for GitLab sign-in in your browser…",
     "oauthClientIdLabel": "OAuth App Client ID",
+    "advancedClientIdLabel": "Advanced: Custom OAuth App",
+    "openGithubApps": "GitHub Developer Settings",
+    "openGitlabApps": "GitLab Applications",
+    "copyCallbackUrl": "Copy callback URL",
+    "callbackCopied": "Callback URL copied",
     "clientIdCustomSaved": "Custom saved",
     "clientIdBuiltIn": "Built-in",
     "oauthClientIdAria": "{{provider}} OAuth App Client ID",
@@ -29,7 +36,7 @@
     "clientIdSavedNote": "Client ID saved locally (public identifier only).",
     "setupNotes": {
       "github": "Public GitHub OAuth App with Device Flow enabled (no client secret needed).",
-      "gitlab": "Public GitLab Application with http://127.0.0.1/callback, PKCE enabled, and Confidential unchecked."
+      "gitlab": "Public GitLab Application with http://127.0.0.1:47621/callback, PKCE enabled, and Confidential unchecked."
     },
     "errors": {
       "githubExpired": "GitHub authorization code expired. Try signing in again.",
@@ -250,5 +257,23 @@
       "createdOriginExistsNotice": "Created {{name}}. Remote origin already exists — save a new remote name below to link it.",
       "openBrowserFailed": "Could not open the browser: {{message}}"
     }
+  },
+  "remote": {
+    "title": "REMOTE",
+    "repositorySectionAria": "Project remote configuration",
+    "repositorySectionTitle": "This Repository",
+    "cloneAction": "Clone…",
+    "noProjectDesc": "Open a project folder to link or inspect its remote repository.",
+    "notRepoDesc": "Initialize local Git first to connect this project to GitHub or GitLab.",
+    "openInBrowser": "Open repository in browser",
+    "trackingBranch": "Tracking upstream: {{upstream}}",
+    "addRemoteAction": "Add remote",
+    "noRemotesDesc": "No remote repository is linked yet.",
+    "createRepoShort": "Create repo",
+    "pickExistingShort": "Link existing",
+    "signInHint": "Sign in with GitHub or GitLab above to create or link a repository in one click.",
+    "linkByUrlAction": "Link by URL",
+    "remoteSavedNotice": "Saved remote {{name}}.",
+    "linkedRepoNotice": "Linked {{name}} as origin."
   }
 }

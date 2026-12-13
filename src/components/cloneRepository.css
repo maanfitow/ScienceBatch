@@ -1,9 +1,23 @@
 .clone-repository-modal {
-  max-width: 580px;
+  max-width: 560px;
+  max-height: min(760px, calc(100vh - 32px));
+  display: flex;
+  flex-direction: column;
+}
+
+.clone-repository-form {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .clone-repository-body {
-  gap: 14px;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  gap: 12px;
 }
 
 .clone-repository-help,
@@ -115,6 +129,7 @@
 }
 
 .clone-repository-footer {
+  flex: 0 0 auto;
   display: flex;
   justify-content: flex-end;
   gap: 8px;

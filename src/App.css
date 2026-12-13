@@ -2079,16 +2079,19 @@ html, body, #root {
   align-items: center;
   justify-content: center;
   margin-bottom: 14px;
+  padding: 6px;
+  background-color: #0b0c0d;
+  border-radius: 10px;
+  border: 1px solid var(--border-color);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
 }
 
 .welcome-logo-icon {
-  width: 72px;
-  height: 72px;
+  width: 68px;
+  height: 68px;
   display: block;
   object-fit: contain;
-  border-radius: 16px;
-  border: 1px solid var(--border-color);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24);
+  border-radius: 0;
   user-select: none;
 }
 

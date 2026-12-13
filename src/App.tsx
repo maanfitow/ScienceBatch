@@ -1229,6 +1229,7 @@ export const App: React.FC = () => {
                     onBranchChanged={() => project.refreshAfterGitUpdate()}
                     onWorktreeUpdateBusyChange={project.setWorktreeUpdateBusy}
                     hasUnsavedChanges={project.tabs.some(tabIsDirty)}
+                    onOpenCloneRepository={() => { if (!cloneInProgressRef.current) setIsCloneRepositoryModalOpen(true); }}
                     resources={projectResources}
                     onSetMainFile={project.setMainFile}
                     onCreateFile={project.createFile}

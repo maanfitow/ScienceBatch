@@ -17,10 +17,17 @@
     "signInWithGitlab": "Iniciar sesión con GitLab",
     "waiting": "Esperando…",
     "deviceCodePrompt": "Ingresa este código de un solo uso en GitHub para autorizar a ScienceBatch:",
-    "copyCodeAndOpenGithub": "Copiar código y abrir GitHub",
+    "copyCode": "Copiar código",
+    "codeCopied": "Copiado",
+    "openGithubVerification": "Abrir {{url}}",
     "waitingGithubAuth": "Esperando autorización de GitHub (comprobando cada {{seconds}} s)…",
     "waitingGitlabSignIn": "Esperando el inicio de sesión de GitLab en tu navegador…",
     "oauthClientIdLabel": "Client ID de aplicación OAuth",
+    "advancedClientIdLabel": "Avanzado: OAuth App personalizada",
+    "openGithubApps": "Ajustes de desarrollador de GitHub",
+    "openGitlabApps": "Aplicaciones de GitLab",
+    "copyCallbackUrl": "Copiar URL de callback",
+    "callbackCopied": "URL de callback copiada",
     "clientIdCustomSaved": "Personalizado",
     "clientIdBuiltIn": "Integrado",
     "oauthClientIdAria": "Client ID de aplicación OAuth de {{provider}}",
@@ -29,7 +36,7 @@
     "clientIdSavedNote": "Client ID guardado localmente (solo identificador público).",
     "setupNotes": {
       "github": "Aplicación OAuth pública de GitHub con Device Flow habilitado (no requiere client secret).",
-      "gitlab": "Aplicación pública de GitLab con http://127.0.0.1/callback, PKCE habilitado y Confidential desmarcado."
+      "gitlab": "Aplicación pública de GitLab con http://127.0.0.1:47621/callback, PKCE habilitado y Confidential desmarcado."
     },
     "errors": {
       "githubExpired": "El código de autorización de GitHub venció. Intenta iniciar sesión de nuevo.",
@@ -250,5 +257,23 @@
       "createdOriginExistsNotice": "Se creó {{name}}. El remoto origin ya existe; guarda un nuevo nombre de remoto abajo para vincularlo.",
       "openBrowserFailed": "No se pudo abrir el navegador: {{message}}"
     }
+  },
+  "remote": {
+    "title": "REMOTO",
+    "repositorySectionAria": "Configuración remota del proyecto",
+    "repositorySectionTitle": "Este repositorio",
+    "cloneAction": "Clonar…",
+    "noProjectDesc": "Abre una carpeta de proyecto para vincular o inspeccionar su repositorio remoto.",
+    "notRepoDesc": "Inicializa Git local primero para conectar este proyecto con GitHub o GitLab.",
+    "openInBrowser": "Abrir repositorio en el navegador",
+    "trackingBranch": "Rama remota: {{upstream}}",
+    "addRemoteAction": "Añadir remoto",
+    "noRemotesDesc": "Aún no hay ningún repositorio remoto vinculado.",
+    "createRepoShort": "Crear repo",
+    "pickExistingShort": "Vincular existente",
+    "signInHint": "Inicia sesión en GitHub o GitLab arriba para crear o vincular un repositorio en un clic.",
+    "linkByUrlAction": "Vincular por URL",
+    "remoteSavedNotice": "Se guardó el remoto {{name}}.",
+    "linkedRepoNotice": "Se vinculó {{name}} como origin."
   }
 }

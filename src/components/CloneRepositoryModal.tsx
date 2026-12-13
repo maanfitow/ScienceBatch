@@ -274,7 +274,7 @@ export const CloneRepositoryModal: React.FC<CloneRepositoryModalProps> = ({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit}>
+        <form className="clone-repository-form" onSubmit={handleSubmit}>
           <div className="modal-body clone-repository-body">
             <div className="clone-repository-intro-row">
               <p className="clone-repository-help">{t('git:clone.intro')}</p>

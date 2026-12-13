@@ -11,6 +11,7 @@
       "files": "Archivos del proyecto",
       "search": "Buscar en archivos",
       "git": "Control de versiones (Git)",
+      "remote": "Remoto y cuentas",
       "dependencies": "Dependencias",
       "outline": "Esquema y estructura"
     },
