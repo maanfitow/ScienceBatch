@@ -17,7 +17,7 @@ if (process.argv.includes('--help') || process.argv.includes('-h')) {
   process.exit(0);
 }
 
-const cli = resolve(option('--cli', 'src-tauri/target/debug/sciencebatch-cli'));
+const cli = resolve(option('--cli', 'target/debug/sciencebatch-cli'));
 const duration = Number(option('--interrupt-after-seconds', '20'));
 const deadline = Number(option('--wait-deadline-seconds', '300'));
 if (!Number.isFinite(duration) || duration < 1 || duration > 120) {

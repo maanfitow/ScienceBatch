@@ -12,7 +12,7 @@ const browserExecutable = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || '/home/m
 const playwrightSpecifier = playwrightModule.startsWith('/') ? pathToFileURL(playwrightModule).href : playwrightModule;
 const { chromium } = await import(playwrightSpecifier);
 const artifactDirectory = await mkdtemp(join(tmpdir(), 'sciencebatch-text-formatting-'));
-const compileWorkerPath = resolve(process.env.SCIENCEBATCH_COMPILE_WORKER || 'src-tauri/target/debug/sciencebatch');
+const compileWorkerPath = resolve(process.env.SCIENCEBATCH_COMPILE_WORKER || 'target/debug/sciencebatch');
 await access(compileWorkerPath, constants.X_OK);
 assert.ok((await stat(compileWorkerPath)).isFile(), `Compile worker is not a file: ${compileWorkerPath}`);
 const pdfFixtureSource = String.raw`\documentclass{article}

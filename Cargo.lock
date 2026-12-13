@@ -5712,7 +5712,7 @@ dependencies = [
 
 [[package]]
 name = "sciencebatch"
-version = "0.7.1"
+version = "0.8.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -5733,6 +5733,7 @@ dependencies = [
  "rmcp-macros",
  "roxmltree 0.21.1",
  "schemars 1.2.2",
+ "sciencebatch-core",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -5764,6 +5765,29 @@ dependencies = [
  "usvg",
  "webkit2gtk",
  "windows-sys 0.61.2",
+ "zip 2.4.2",
+]
+
+[[package]]
+name = "sciencebatch-core"
+version = "0.8.0"
+dependencies = [
+ "flate2",
+ "regex",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tectonic",
+ "tectonic_bundles",
+ "tectonic_errors",
+ "tectonic_io_base",
+ "tectonic_status_base",
+ "tempfile",
+ "typst",
+ "typst-embed",
+ "typst-layout",
+ "typst-pdf",
+ "typst-syntax",
  "zip 2.4.2",
 ]
 

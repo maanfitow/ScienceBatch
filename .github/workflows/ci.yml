@@ -79,7 +79,7 @@ jobs:
       - name: Cache Rust build artifacts
         uses: Swatinem/rust-cache@v2
         with:
-          workspaces: src-tauri
+          workspaces: .
 
       - name: Install Linux system dependencies
         run: |
@@ -99,6 +99,12 @@ jobs:
 
       - name: Ensure frontend dist directory for Tauri build script
         run: mkdir -p dist
+
+      - name: Check pure-Rust core feature matrix (Ubuntu)
+        run: |
+          cargo check -p sciencebatch-core --no-default-features
+          cargo test -p sciencebatch-core --no-default-features --features typst
+          cargo test -p sciencebatch-core --all-features
 
       - name: Check Rust workspace
         env:
@@ -127,7 +133,7 @@ jobs:
       - name: Cache Rust build artifacts
         uses: Swatinem/rust-cache@v2
         with:
-          workspaces: src-tauri
+          workspaces: .
 
       - name: Cache vcpkg packages (Windows)
         uses: actions/cache@v4
@@ -160,6 +166,12 @@ jobs:
       - name: Ensure frontend dist directory for Tauri build script
         shell: pwsh
         run: New-Item -ItemType Directory -Force -Path dist | Out-Null
+
+      - name: Check pure-Rust core feature matrix (Windows)
+        run: |
+          cargo check -p sciencebatch-core --no-default-features
+          cargo test -p sciencebatch-core --no-default-features --features typst
+          cargo test -p sciencebatch-core --all-features
 
       - name: Check Rust workspace
         env:

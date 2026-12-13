@@ -10,7 +10,7 @@ function option(name, fallback) {
   return index < 0 ? fallback : process.argv[index + 1];
 }
 
-const cli = resolve(option('--cli', 'src-tauri/target/debug/sciencebatch-cli'));
+const cli = resolve(option('--cli', 'target/debug/sciencebatch-cli'));
 const projectArg = option('--project', undefined);
 const matrixMode = process.argv.includes('--matrix');
 const matrixRoot = resolve(option('--matrix-root', '/tmp/sciencebatch-resource-fixtures-3celjf13'));

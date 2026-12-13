@@ -1,10 +1,9 @@
 pub mod automation;
 pub mod commands;
 pub mod compiler;
-pub mod diagnostics;
 pub mod export;
-pub mod fs;
-pub mod types;
+
+pub use sciencebatch_core::{diagnostics, ffi, fs, types};
 
 pub use commands::compile::CompilerManager;
 pub use compiler::run_compiler_worker;

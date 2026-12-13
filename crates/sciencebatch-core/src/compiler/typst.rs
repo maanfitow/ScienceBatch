@@ -205,3 +205,153 @@ pub fn compile_typst_to_pdf(
         }
     }
 }
+
+fn normalize_snapshot_relative_path(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim().replace('\\', "/");
+    let stripped = trimmed.strip_prefix("./").unwrap_or(&trimmed);
+    if stripped.is_empty() {
+        return Err("Snapshot file path cannot be empty.".into());
+    }
+    if stripped.starts_with('/')
+        || stripped.as_bytes().get(1) == Some(&b':')
+        || stripped.split('/').any(|seg| seg.is_empty() || seg == "." || seg == "..")
+    {
+        return Err(format!("Snapshot file path '{raw}' must be a clean relative path."));
+    }
+    Ok(stripped.to_string())
+}
+
+fn typst_snapshot_error(message: String, file: Option<String>, suggestion: &str) -> CompileResponse {
+    CompileResponse {
+        pdf_bytes: Vec::new(),
+        success: false,
+        errors: vec![DiagnosticItem {
+            severity: "error".into(),
+            message: message.clone(),
+            line: None,
+            file,
+            suggestion: Some(suggestion.into()),
+            suggestion_code: None,
+            suggestion_params: None,
+        }],
+        warnings: Vec::new(),
+        raw_log: message,
+        source_map: None,
+    }
+}
+
+/// Compiles a Typst project purely from an in-memory file snapshot without
+/// reading from the host filesystem (safe for mobile/sandboxed FFI consumers).
+pub fn compile_typst_snapshot(
+    main_file: &str,
+    files: &std::collections::BTreeMap<String, Vec<u8>>,
+) -> CompileResponse {
+    let normalized_main = match normalize_snapshot_relative_path(main_file) {
+        Ok(path) => path,
+        Err(err) => {
+            return typst_snapshot_error(
+                err,
+                Some(main_file.to_string()),
+                "Pass a valid relative main Typst file path such as 'main.typ'.",
+            );
+        }
+    };
+
+    let mut normalized_files = std::collections::BTreeMap::<String, Vec<u8>>::new();
+    for (raw_path, bytes) in files {
+        match normalize_snapshot_relative_path(raw_path) {
+            Ok(rel_path) => {
+                normalized_files.insert(rel_path, bytes.clone());
+            }
+            Err(err) => {
+                return typst_snapshot_error(
+                    err,
+                    Some(raw_path.clone()),
+                    "Remove absolute paths or '..' segments from the snapshot.",
+                );
+            }
+        }
+    }
+
+    let Some(main_bytes) = normalized_files.get(&normalized_main) else {
+        return typst_snapshot_error(
+            format!("Main Typst file '{normalized_main}' was not found in snapshot."),
+            Some(normalized_main),
+            "Include the main Typst source file in the snapshot.",
+        );
+    };
+
+    let main_source = match std::str::from_utf8(main_bytes) {
+        Ok(text) => text,
+        Err(err) => {
+            return typst_snapshot_error(
+                format!("Main Typst file '{normalized_main}' is not valid UTF-8: {err}"),
+                Some(normalized_main),
+                "Ensure the main Typst source file is UTF-8 encoded.",
+            );
+        }
+    };
+
+    let font_set = get_system_font_set();
+    let env = match typst_embed::RenderEnvironment::builder()
+        .font_set(font_set)
+        .build()
+    {
+        Ok(e) => e,
+        Err(err) => {
+            return typst_snapshot_error(
+                format!("Typst environment error: {err}"),
+                None,
+                "Verify Typst embedded environment initialization.",
+            );
+        }
+    };
+
+    let mut builder = typst_embed::Project::builder(&normalized_main)
+        .source_file(&normalized_main, main_source)
+        .file("assets/sample.png", SAMPLE_PNG.to_vec())
+        .file("sample.png", SAMPLE_PNG.to_vec())
+        .file("assets/sample.gif", SAMPLE_GIF.to_vec())
+        .file("sample.gif", SAMPLE_GIF.to_vec())
+        .file("references.bib", SAMPLE_BIB.to_vec());
+
+    for (rel_path, bytes) in &normalized_files {
+        if rel_path == &normalized_main {
+            continue;
+        }
+        builder = builder.file(rel_path.clone(), bytes.clone());
+    }
+
+    let project = match builder.build() {
+        Ok(p) => p,
+        Err(err) => {
+            return typst_snapshot_error(
+                format!("Typst project error: {err}"),
+                Some(normalized_main),
+                "Check Typst entrypoint structure.",
+            );
+        }
+    };
+
+    match crate::compiler::typst_sourcemap::compile_and_extract_typst(&project, &env) {
+        Ok((pdf_bytes, source_map)) => CompileResponse {
+            pdf_bytes,
+            success: true,
+            errors: Vec::new(),
+            warnings: Vec::new(),
+            raw_log: "Typst document compiled successfully in RAM VFS.".to_string(),
+            source_map: Some(source_map),
+        },
+        Err(err) => {
+            let (errors, raw_log) = parse_typst_diagnostics(err, Some(&normalized_main));
+            CompileResponse {
+                pdf_bytes: Vec::new(),
+                success: false,
+                errors,
+                warnings: Vec::new(),
+                raw_log,
+                source_map: None,
+            }
+        }
+    }
+}
