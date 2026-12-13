@@ -80,7 +80,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
 
   if (!isOpen) return null;
 
-  const currentVersion = updateResult?.currentVersion ?? '0.7.0';
+  const currentVersion = updateResult?.currentVersion ?? '0.7.1';
   const publishedDate = formatPublishedDate(updateResult?.publishedAt ?? null);
   const progressPercent = downloadProgress.percent;
   const progressBytesLabel =
