@@ -40,7 +40,7 @@
     "copied": "Copied",
     "copyRawLogTooltip": "Copy complete compiler log (texput.log)",
     "copyRawLog": "Copy Raw Log",
-    "recompileTooltip": "Trigger {{engine}} recompilation (Ctrl + S)",
+    "recompileTooltip": "Trigger {{engine}} recompilation ({{shortcut}})",
     "compiling": "Compiling...",
     "recompile": "Recompile",
     "typstError": "Typst Error",
@@ -286,6 +286,8 @@
     "preparingWorkspace": "Preparing in-memory {{engine}} workspace snapshot...",
     "compilingWorkspace": "Compiling {{engine}} workspace...",
     "compilingWorkspaceDescription": "Processing the current editor buffers in memory",
+    "downloadingAndCompilingWorkspace": "Resolving remaining {{engine}} dependencies & compiling...",
+    "downloadingAndCompilingDescription": "Downloading dynamic fonts and packages discovered during compilation",
     "preparingCompiler": "Preparing in-memory {{engine}} compiler...",
     "compilingDocument": "Compiling {{engine}} document...",
     "compilingDocumentDescription": "Processing in RAM VFS",
@@ -327,6 +329,7 @@
     "cancelling": "Stopping and collecting the resource worker...",
     "downloadStillRunning": "The download is still running.",
     "openDialogAction": "Project Resources…",
+    "downloadAndCompileAction": "Download & Compile",
     "packs": {
       "latexBasic": "LaTeX basic",
       "latexIeeetran": "IEEEtran article",
@@ -391,12 +394,13 @@
   "compilerProgress": {
     "compiler": {
       "starting": "Starting in-memory {{engine}} compiler...",
-      "compiling": "Compiling {{engine}} document in RAM (job {{jobId}})...",
+      "compiling": "Compiling {{engine}} in memory...",
       "completed": "PDF generated successfully.",
       "error": "Compilation reported errors.",
       "cancelled": "Compilation cancelled.",
-      "workspace_started": "Compiling current workspace snapshot ({{jobId}})",
-      "workspace_finished": "Workspace compilation {{status}} ({{jobId}})"
+      "workspace_started": "Compiling document...",
+      "workspace_finished": "Compilation {{status}}",
+      "downloading_resource": "Resolving additional dependencies: {{resource}} (+{{count}})"
     },
     "workspaceFinishedStatuses": {
       "finished": "finished",

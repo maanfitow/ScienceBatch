@@ -446,6 +446,16 @@ export const EditorView: React.FC<EditorViewProps> = ({
       run: () => void;
     }> = [
       {
+        id: 'file.compile',
+        label: 'Compile Document',
+        run: () => window.dispatchEvent(new CustomEvent('sciencebatch:compile-document')),
+      },
+      {
+        id: 'file.save',
+        label: 'Save File',
+        run: () => window.dispatchEvent(new CustomEvent('sciencebatch:save-document')),
+      },
+      {
         id: 'view.toggleSidebar',
         label: 'Toggle Sidebar',
         run: () => window.dispatchEvent(new CustomEvent('sciencebatch:toggle-sidebar')),

@@ -10,10 +10,12 @@ import {
   CheckCircle2, 
   Copy, 
   Check, 
+  RefreshCw,
   RotateCw 
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { DiagnosticItem } from '../types';
+import { DEFAULT_KEYMAPS, formatBindingForDisplay } from '../settings/keymaps';
 import { translateBackendError, translateDiagnosticSuggestion } from '../i18n/backendMessages';
 
 export type { DiagnosticItem };
@@ -23,9 +25,12 @@ interface DiagnosticsViewProps {
   warnings: DiagnosticItem[];
   rawLog: string;
   onRetryCompile: () => void;
+  onDownloadAndCompile?: () => void;
+  hasMissingResources?: boolean;
   isCompiling: boolean;
   onSelectLine?: (line: number, file?: string | null) => void;
   engine?: 'latex' | 'typst';
+  compileShortcut?: string;
 }
 
 export const DiagnosticsView: React.FC<DiagnosticsViewProps> = ({
@@ -33,11 +38,14 @@ export const DiagnosticsView: React.FC<DiagnosticsViewProps> = ({
   warnings,
   rawLog,
   onRetryCompile,
+  onDownloadAndCompile,
+  hasMissingResources = false,
   isCompiling,
   onSelectLine,
   engine = 'latex',
+  compileShortcut = formatBindingForDisplay(DEFAULT_KEYMAPS['file.compile']),
 }) => {
-  const { t } = useTranslation(['editor', 'errors', 'common']);
+  const { t } = useTranslation(['editor', 'errors', 'common', 'resources']);
   const [showRawLog, setShowRawLog] = useState<boolean>(false);
   const [copiedErrors, setCopiedErrors] = useState<boolean>(false);
   const [copiedRawLog, setCopiedRawLog] = useState<boolean>(false);
@@ -197,12 +205,24 @@ export const DiagnosticsView: React.FC<DiagnosticsViewProps> = ({
             )}
           </button>
 
+          {engine === 'latex' && hasMissingResources && onDownloadAndCompile && (
+            <button
+              className="btn btn-compile btn-sm"
+              onClick={onDownloadAndCompile}
+              disabled={isCompiling}
+              title={t('resources:dialog.downloadAndRecompile')}
+            >
+              <RefreshCw size={13} className={isCompiling ? 'animate-spin' : ''} />
+              <span>{isCompiling ? t('editor:diagnostics.compiling') : t('resources:dialog.downloadAndRecompile')}</span>
+            </button>
+          )}
+
           {/* Recompile Button */}
           <button
-            className="btn btn-compile btn-sm"
+            className={`btn ${engine === 'latex' && hasMissingResources && onDownloadAndCompile ? 'btn-secondary' : 'btn-compile'} btn-sm`}
             onClick={onRetryCompile}
             disabled={isCompiling}
-            title={t('editor:diagnostics.recompileTooltip', { engine: engineLabel })}
+            title={t('editor:diagnostics.recompileTooltip', { engine: engineLabel, shortcut: compileShortcut })}
           >
             <RotateCw size={13} className={isCompiling ? 'animate-spin' : ''} />
             <span>{isCompiling ? t('editor:diagnostics.compiling') : t('editor:diagnostics.recompile')}</span>

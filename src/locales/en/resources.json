@@ -93,6 +93,8 @@
       "error": "Error",
       "missing_one": "{{count}} missing",
       "missing_other": "{{count}} missing",
+      "missingPlus_one": "{{count}}+ missing",
+      "missingPlus_other": "{{count}}+ missing",
       "setup": "Setup"
     },
     "summary": {
@@ -101,6 +103,8 @@
       "notVerified": "Resource information could not be verified.",
       "needsDownload_one": "{{count}} required file needs downloading · {{size}} estimated",
       "needsDownload_other": "{{count}} required files need downloading · {{size}} estimated",
+      "needsDownloadDynamic_one": "At least {{count}} detected file to download · ~{{size}} (+ dynamic dependencies on compile)",
+      "needsDownloadDynamic_other": "At least {{count}} detected files to download · ~{{size}} (+ dynamic dependencies on compile)",
       "ready_one": "{{count}} file ready",
       "ready_other": "{{count}} files ready"
     }
@@ -134,7 +138,9 @@
       "repairNeeded_one": "{{count}} file needs repairing",
       "repairNeeded_other": "{{count}} files need repairing",
       "downloadNeeded_one": "{{count}} file needs downloading",
-      "downloadNeeded_other": "{{count}} files need downloading"
+      "downloadNeeded_other": "{{count}} files need downloading",
+      "downloadNeededDynamic_one": "At least {{count}} detected file to download (+ dynamic dependencies)",
+      "downloadNeededDynamic_other": "At least {{count}} detected files to download (+ dynamic dependencies)"
     },
     "errors": {
       "prepareFailed": "The download could not be completed. You can try again.",

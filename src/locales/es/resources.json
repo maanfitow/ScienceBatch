@@ -93,6 +93,8 @@
       "error": "Error",
       "missing_one": "{{count}} faltante",
       "missing_other": "{{count}} faltantes",
+      "missingPlus_one": "{{count}}+ faltante",
+      "missingPlus_other": "{{count}}+ faltantes",
       "setup": "Configurar"
     },
     "summary": {
@@ -101,6 +103,8 @@
       "notVerified": "No se pudo verificar la información de los recursos.",
       "needsDownload_one": "{{count}} archivo necesario por descargar · {{size}} estimados",
       "needsDownload_other": "{{count}} archivos necesarios por descargar · {{size}} estimados",
+      "needsDownloadDynamic_one": "Al menos {{count}} archivo detectado por descargar · ~{{size}} (+ dependencias dinámicas al compilar)",
+      "needsDownloadDynamic_other": "Al menos {{count}} archivos detectados por descargar · ~{{size}} (+ dependencias dinámicas al compilar)",
       "ready_one": "{{count}} archivo listo",
       "ready_other": "{{count}} archivos listos"
     }
@@ -134,7 +138,9 @@
       "repairNeeded_one": "{{count}} archivo necesita reparación",
       "repairNeeded_other": "{{count}} archivos necesitan reparación",
       "downloadNeeded_one": "{{count}} archivo necesita descarga",
-      "downloadNeeded_other": "{{count}} archivos necesitan descarga"
+      "downloadNeeded_other": "{{count}} archivos necesitan descarga",
+      "downloadNeededDynamic_one": "Al menos {{count}} archivo detectado por descargar (+ dependencias dinámicas)",
+      "downloadNeededDynamic_other": "Al menos {{count}} archivos detectados por descargar (+ dependencias dinámicas)"
     },
     "errors": {
       "prepareFailed": "No se pudo completar la descarga. Puedes intentarlo de nuevo.",

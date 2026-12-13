@@ -573,6 +573,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           minimap: defaults.editor.minimap,
           bracketPairColorization: defaults.editor.bracketPairColorization,
           smoothScrolling: defaults.editor.smoothScrolling,
+          compileOnSave: defaults.editor.compileOnSave,
         });
         break;
       case 'cursor':
@@ -1353,6 +1354,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           }
                         />
                         <span>{t('menu:settings.editor.smoothScrollingLabel')}</span>
+                      </label>
+                      <label className="settings-checkbox-card">
+                        <input
+                          type="checkbox"
+                          checked={settings.editor.compileOnSave}
+                          onChange={(event) =>
+                            updateEditor({ compileOnSave: event.target.checked })
+                          }
+                        />
+                        <span>
+                          {t('menu:settings.editor.compileOnSaveLabel', {
+                            shortcut: formatBindingForDisplay(settings.keymaps['file.save']),
+                          })}
+                        </span>
                       </label>
                     </div>
                   </div>

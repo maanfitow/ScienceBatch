@@ -40,6 +40,12 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
   useEffect(() => {
     if (isOpen) {
       setActiveTab(initialTab);
+      if (initialTab === 'import') {
+        setZipPath('');
+        setProjectName('');
+      } else {
+        setProjectName((prev) => prev || 'MySciencePaper');
+      }
     }
   }, [isOpen, initialTab]);
 
@@ -180,7 +186,7 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
           {activeTab === 'import' ? (
             /* ZIP Archive Picker */
             <div className="modal-field">
-              <label className="modal-label">{t('menu:newProjectModal.zipArchiveLabel')}</label>
+              <label className="modal-label">{t('menu:newProjectModal.zipStepLabel')}</label>
               <div className="folder-picker-group">
                 <input
                   type="text"
@@ -241,7 +247,11 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
 
           {/* Project Name */}
           <div className="modal-field">
-            <label className="modal-label">{t('menu:newProjectModal.projectNameLabel')}</label>
+            <label className="modal-label">
+              {activeTab === 'import'
+                ? t('menu:newProjectModal.importProjectNameLabel')
+                : t('menu:newProjectModal.projectNameLabel')}
+            </label>
             <input
               type="text"
               className="modal-input"
@@ -250,11 +260,18 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
               placeholder={t('menu:newProjectModal.projectNamePlaceholder')}
               required
             />
+            {activeTab === 'import' && (
+              <p className="modal-desc">{t('menu:newProjectModal.importProjectNameHint')}</p>
+            )}
           </div>
 
           {/* Location Folder */}
           <div className="modal-field">
-            <label className="modal-label">{t('menu:newProjectModal.destinationLabel')}</label>
+            <label className="modal-label">
+              {activeTab === 'import'
+                ? t('menu:newProjectModal.importDestinationLabel')
+                : t('menu:newProjectModal.destinationLabel')}
+            </label>
             <div className="folder-picker-group">
               <input
                 type="text"
@@ -273,6 +290,18 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
                 <span>{t('menu:newProjectModal.browseFolder')}</span>
               </button>
             </div>
+            {activeTab === 'import' && (
+              <>
+                <p className="modal-desc">{t('menu:newProjectModal.importDestinationHint')}</p>
+                {parentDir.trim() && projectName.trim() && (
+                  <div className="modal-path-preview">
+                    {t('menu:newProjectModal.importDestinationPreview', {
+                      path: `${parentDir.trim().replace(/[/\\]+$/, '')}${parentDir.includes('\\') && !parentDir.includes('/') ? '\\' : '/'}${projectName.trim()}`,
+                    })}
+                  </div>
+                )}
+              </>
+            )}
           </div>
 
           {/* Modal Footer Actions */}

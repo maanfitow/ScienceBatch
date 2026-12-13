@@ -26,6 +26,8 @@ use tokio::sync::Semaphore;
 
 pub use compiler::export_pdf_atomic;
 pub use compiler::worker_executable;
+#[allow(unused_imports)]
+pub use worker::{WorkerProgressCallback, WorkerProgressEvent};
 
 /// Configure a background child process so Windows GUI builds never flash a console window.
 pub(crate) fn configure_background_command(command: &mut tokio::process::Command) {
@@ -396,6 +398,35 @@ impl AutomationService {
         timeout: Duration,
         cancellation: Arc<AtomicBool>,
     ) -> Result<crate::types::CompileResponse, AutomationError> {
+        self.compile_snapshot_with_options(snapshot, timeout, cancellation, false)
+            .await
+    }
+
+    pub async fn compile_snapshot_with_options(
+        &self,
+        snapshot: &ProjectSnapshot,
+        timeout: Duration,
+        cancellation: Arc<AtomicBool>,
+        allow_resource_download: bool,
+    ) -> Result<crate::types::CompileResponse, AutomationError> {
+        self.compile_snapshot_with_progress(
+            snapshot,
+            timeout,
+            cancellation,
+            allow_resource_download,
+            None,
+        )
+        .await
+    }
+
+    pub async fn compile_snapshot_with_progress(
+        &self,
+        snapshot: &ProjectSnapshot,
+        timeout: Duration,
+        cancellation: Arc<AtomicBool>,
+        allow_resource_download: bool,
+        progress: Option<worker::WorkerProgressCallback>,
+    ) -> Result<crate::types::CompileResponse, AutomationError> {
         if cancellation.load(Ordering::Relaxed) {
             return Err(AutomationError::new(
                 "operation.interrupted",
@@ -410,7 +441,15 @@ impl AutomationService {
                 3,
             )
         })?;
-        worker::run_worker(snapshot, timeout, cancellation, permit).await
+        worker::run_worker_with_progress(
+            snapshot,
+            timeout,
+            cancellation,
+            permit,
+            allow_resource_download,
+            progress,
+        )
+        .await
     }
 
     /// Prepare the known resources for an already captured project snapshot.
@@ -485,6 +524,34 @@ pub async fn compile_snapshot(
 ) -> Result<crate::types::CompileResponse, AutomationError> {
     AutomationService::new()
         .compile_snapshot(snapshot, timeout, cancellation)
+        .await
+}
+
+pub async fn compile_snapshot_with_options(
+    snapshot: &ProjectSnapshot,
+    timeout: Duration,
+    cancellation: Arc<AtomicBool>,
+    allow_resource_download: bool,
+) -> Result<crate::types::CompileResponse, AutomationError> {
+    compile_snapshot_with_progress(snapshot, timeout, cancellation, allow_resource_download, None)
+        .await
+}
+
+pub async fn compile_snapshot_with_progress(
+    snapshot: &ProjectSnapshot,
+    timeout: Duration,
+    cancellation: Arc<AtomicBool>,
+    allow_resource_download: bool,
+    progress: Option<worker::WorkerProgressCallback>,
+) -> Result<crate::types::CompileResponse, AutomationError> {
+    AutomationService::new()
+        .compile_snapshot_with_progress(
+            snapshot,
+            timeout,
+            cancellation,
+            allow_resource_download,
+            progress,
+        )
         .await
 }
 

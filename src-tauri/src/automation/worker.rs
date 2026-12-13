@@ -14,11 +14,21 @@ use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, Command};
 use tokio::sync::OwnedSemaphorePermit;
 
 const MAX_WORKER_ERROR_BYTES: usize = 1024 * 1024;
+const PROGRESS_PREFIX: &[u8] = b"SCIENCEBATCH_PROGRESS ";
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct WorkerProgressEvent {
+    pub code: String,
+    pub resource: String,
+    pub count: usize,
+}
+
+pub type WorkerProgressCallback = Arc<dyn Fn(WorkerProgressEvent) + Send + Sync>;
 
 #[derive(Serialize)]
 #[serde(deny_unknown_fields)]
@@ -27,6 +37,8 @@ struct WorkerRequest<'a> {
     engine: &'a str,
     main_file: &'a str,
     files: Vec<WorkerFile<'a>>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    allow_resource_download: bool,
 }
 #[derive(Serialize)]
 struct WorkerFile<'a> {
@@ -65,13 +77,43 @@ struct WorkerFailure {
     diagnostics: Vec<PublicDiagnostic>,
 }
 
+#[allow(dead_code)]
 pub async fn run_worker(
     snapshot: &ProjectSnapshot,
     timeout: Duration,
     cancellation: Arc<AtomicBool>,
     permit: OwnedSemaphorePermit,
 ) -> Result<CompileResponse, AutomationError> {
-    let request = build_request(snapshot)?;
+    run_worker_with_options(snapshot, timeout, cancellation, permit, false).await
+}
+
+pub async fn run_worker_with_options(
+    snapshot: &ProjectSnapshot,
+    timeout: Duration,
+    cancellation: Arc<AtomicBool>,
+    permit: OwnedSemaphorePermit,
+    allow_resource_download: bool,
+) -> Result<CompileResponse, AutomationError> {
+    run_worker_with_progress(
+        snapshot,
+        timeout,
+        cancellation,
+        permit,
+        allow_resource_download,
+        None,
+    )
+    .await
+}
+
+pub async fn run_worker_with_progress(
+    snapshot: &ProjectSnapshot,
+    timeout: Duration,
+    cancellation: Arc<AtomicBool>,
+    permit: OwnedSemaphorePermit,
+    allow_resource_download: bool,
+    progress: Option<WorkerProgressCallback>,
+) -> Result<CompileResponse, AutomationError> {
+    let request = build_request(snapshot, allow_resource_download)?;
     let bytes = serde_json::to_vec(&request).map_err(|e| {
         AutomationError::new(
             "worker.protocol_invalid",
@@ -90,11 +132,21 @@ pub async fn run_worker(
         let digest = super::resource_project::pinned_catalog()?.digest;
         Some(
             tokio::task::spawn_blocking(move || {
-                super::resource_prepare::acquire_cache_read_lock(
-                    &cache,
-                    &digest,
-                    std::time::Instant::now() + Duration::from_secs(3),
-                )
+                if allow_resource_download {
+                    super::resource_prepare::acquire_bundle_lock(
+                        &cache,
+                        &digest,
+                        std::time::Instant::now() + Duration::from_secs(30),
+                    )
+                    .map(CacheLease::Write)
+                } else {
+                    super::resource_prepare::acquire_cache_read_lock(
+                        &cache,
+                        &digest,
+                        std::time::Instant::now() + Duration::from_secs(3),
+                    )
+                    .map(CacheLease::Read)
+                }
             })
             .await
             .map_err(|error| {
@@ -115,8 +167,15 @@ pub async fn run_worker(
         cancellation,
         permit,
         cache_lease,
+        progress,
     )
     .await
+}
+
+#[allow(dead_code)]
+enum CacheLease {
+    Read(super::resource_prepare::CacheReadLock),
+    Write(super::resource_prepare::CacheWriterLock),
 }
 
 async fn run_worker_request(
@@ -125,7 +184,8 @@ async fn run_worker_request(
     timeout: Duration,
     cancellation: Arc<AtomicBool>,
     permit: OwnedSemaphorePermit,
-    cache_lease: Option<super::resource_prepare::CacheReadLock>,
+    cache_lease: Option<CacheLease>,
+    progress: Option<WorkerProgressCallback>,
 ) -> Result<CompileResponse, AutomationError> {
     let (cancel_sender, cancel_receiver) = tokio::sync::oneshot::channel();
     let mut guard = DropCancel(Some(cancel_sender));
@@ -137,6 +197,7 @@ async fn run_worker_request(
         cancel_receiver,
         permit,
         cache_lease,
+        progress,
     ));
     let result = task.await.map_err(|e| {
         AutomationError::new(
@@ -165,7 +226,8 @@ async fn run_worker_process(
     cancellation: Arc<AtomicBool>,
     drop_cancel: tokio::sync::oneshot::Receiver<()>,
     permit: OwnedSemaphorePermit,
-    cache_lease: Option<super::resource_prepare::CacheReadLock>,
+    cache_lease: Option<CacheLease>,
+    progress: Option<WorkerProgressCallback>,
 ) -> Result<CompileResponse, AutomationError> {
     run_worker_process_with_limits(
         executable,
@@ -175,12 +237,14 @@ async fn run_worker_process(
         drop_cancel,
         Some(permit),
         cache_lease,
+        progress,
         MAX_PROTOCOL_BYTES,
         MAX_LOG_BYTES,
     )
     .await
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn run_worker_process_with_limits(
     executable: std::path::PathBuf,
     bytes: Vec<u8>,
@@ -188,7 +252,8 @@ async fn run_worker_process_with_limits(
     cancellation: Arc<AtomicBool>,
     drop_cancel: tokio::sync::oneshot::Receiver<()>,
     permit: Option<OwnedSemaphorePermit>,
-    _cache_lease: Option<super::resource_prepare::CacheReadLock>,
+    _cache_lease: Option<CacheLease>,
+    progress: Option<WorkerProgressCallback>,
     output_limit: usize,
     log_limit: usize,
 ) -> Result<CompileResponse, AutomationError> {
@@ -231,7 +296,12 @@ async fn run_worker_process_with_limits(
     });
     let (overflow_sender, mut overflow_receiver) = tokio::sync::mpsc::unbounded_channel();
     let out_reader = tokio::spawn(read_bounded(stdout, output_limit, overflow_sender.clone()));
-    let err_reader = tokio::spawn(read_bounded(stderr, log_limit, overflow_sender));
+    let err_reader = tokio::spawn(read_stderr_with_progress(
+        stderr,
+        log_limit,
+        overflow_sender,
+        progress,
+    ));
     let deadline = timeout
         .max(Duration::from_millis(1))
         .min(Duration::from_secs(900));
@@ -464,7 +534,90 @@ async fn read_bounded<R: AsyncRead + Unpin>(
     Ok((output, overflow))
 }
 
-fn build_request(snapshot: &ProjectSnapshot) -> Result<WorkerRequest<'_>, AutomationError> {
+fn append_bounded(
+    chunk: &[u8],
+    limit: usize,
+    output: &mut Vec<u8>,
+    overflow: &mut bool,
+    overflow_sender: &tokio::sync::mpsc::UnboundedSender<()>,
+) {
+    let remaining = limit.saturating_sub(output.len());
+    if chunk.len() > remaining {
+        output.extend_from_slice(&chunk[..remaining]);
+        *overflow = true;
+        let _ = overflow_sender.send(());
+    } else {
+        output.extend_from_slice(chunk);
+    }
+}
+
+async fn read_stderr_with_progress<R: AsyncRead + Unpin>(
+    reader: R,
+    limit: usize,
+    overflow_sender: tokio::sync::mpsc::UnboundedSender<()>,
+    progress: Option<WorkerProgressCallback>,
+) -> std::io::Result<(Vec<u8>, bool)> {
+    const MAX_PROGRESS_LINE: usize = 8192;
+    let mut buf_reader = BufReader::new(reader);
+    let mut output = Vec::with_capacity(limit.min(64 * 1024));
+    let mut overflow = false;
+    let mut pending = Vec::new();
+    loop {
+        let available = buf_reader.fill_buf().await?;
+        if available.is_empty() {
+            if !pending.is_empty() {
+                let trimmed = pending
+                    .strip_suffix(b"\r")
+                    .unwrap_or(pending.as_slice());
+                if let Some(payload) = trimmed.strip_prefix(PROGRESS_PREFIX) {
+                    if let Ok(event) = serde_json::from_slice::<WorkerProgressEvent>(payload) {
+                        if let Some(callback) = &progress {
+                            callback(event);
+                        }
+                        pending.clear();
+                        break;
+                    }
+                }
+                append_bounded(&pending, limit, &mut output, &mut overflow, &overflow_sender);
+                pending.clear();
+            }
+            break;
+        }
+        let chunk_len = available.len();
+        if let Some(rel_nl) = available.iter().position(|&b| b == b'\n') {
+            pending.extend_from_slice(&available[..=rel_nl]);
+            buf_reader.consume(rel_nl + 1);
+            let line = pending
+                .strip_suffix(b"\n")
+                .unwrap_or(pending.as_slice());
+            let line = line.strip_suffix(b"\r").unwrap_or(line);
+            if let Some(payload) = line.strip_prefix(PROGRESS_PREFIX) {
+                if let Ok(event) = serde_json::from_slice::<WorkerProgressEvent>(payload) {
+                    if let Some(callback) = &progress {
+                        callback(event);
+                    }
+                    pending.clear();
+                    continue;
+                }
+            }
+            append_bounded(&pending, limit, &mut output, &mut overflow, &overflow_sender);
+            pending.clear();
+        } else {
+            pending.extend_from_slice(available);
+            buf_reader.consume(chunk_len);
+            if pending.len() > MAX_PROGRESS_LINE {
+                append_bounded(&pending, limit, &mut output, &mut overflow, &overflow_sender);
+                pending.clear();
+            }
+        }
+    }
+    Ok((output, overflow))
+}
+
+fn build_request(
+    snapshot: &ProjectSnapshot,
+    allow_resource_download: bool,
+) -> Result<WorkerRequest<'_>, AutomationError> {
     if snapshot.files.len() > MAX_ENTRIES || snapshot.total_bytes > MAX_SNAPSHOT_BYTES {
         return Err(AutomationError::new(
             "resource.limit_exceeded",
@@ -511,6 +664,7 @@ fn build_request(snapshot: &ProjectSnapshot) -> Result<WorkerRequest<'_>, Automa
         engine: &snapshot.engine,
         main_file: &snapshot.main_file,
         files,
+        allow_resource_download,
     };
     let encoded = serde_json::to_vec(&request).map_err(|e| {
         AutomationError::new(
@@ -731,7 +885,10 @@ pub fn run_automation_worker() {
         files,
         total_bytes: total,
     };
-    let response = match super::compiler::compile_in_memory(&snapshot) {
+    let response = match super::compiler::compile_in_memory_with_options(
+        &snapshot,
+        request.allow_resource_download,
+    ) {
         Ok(response) => response,
         Err(error) => {
             emit_worker_response(OutgoingResponse {
@@ -819,6 +976,8 @@ struct IncomingRequest {
     engine: String,
     main_file: String,
     files: Vec<IncomingFile>,
+    #[serde(default)]
+    allow_resource_download: bool,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1058,6 +1217,7 @@ mod supervisor_tests {
             receiver,
             None,
             None,
+            None,
             4096,
             4096,
         )
@@ -1096,7 +1256,8 @@ mod supervisor_tests {
             Duration::from_secs(60),
             Arc::new(AtomicBool::new(false)),
             permit,
-            Some(cache_lease),
+            Some(CacheLease::Read(cache_lease)),
+            None,
         ));
         let worker_pid = tokio::time::timeout(Duration::from_secs(2), async {
             loop {
@@ -1195,6 +1356,7 @@ mod supervisor_tests {
             receiver,
             None,
             None,
+            None,
             output_limit,
             log_limit,
         )
@@ -1265,6 +1427,7 @@ mod supervisor_tests {
             receiver,
             None,
             None,
+            None,
             1024,
             1024,
         ));
@@ -1273,5 +1436,39 @@ mod supervisor_tests {
         let cancelled = task.await.unwrap().unwrap_err();
         drop(sender);
         assert_eq!(cancelled.exit_code, 130);
+    }
+}
+
+#[cfg(test)]
+mod progress_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn read_stderr_with_progress_parses_markers_without_polluting_stderr() {
+        let input = b"ordinary line\nSCIENCEBATCH_PROGRESS {\"code\":\"compiler.downloading_resource\",\"resource\":\"xcolor.sty\",\"count\":1}\nSCIENCEBATCH_PROGRESS {\"code\":\"compiler.downloading_resource\",\"resource\":\"tikz.sty\",\"count\":2}\r\ntrailing warning\n";
+        let events = Arc::new(std::sync::Mutex::new(Vec::<WorkerProgressEvent>::new()));
+        let captured = events.clone();
+        let cb: WorkerProgressCallback = Arc::new(move |evt| {
+            captured.lock().unwrap().push(evt);
+        });
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let (bytes, overflow) = read_stderr_with_progress(
+            std::io::Cursor::new(input.as_slice()),
+            64,
+            tx,
+            Some(cb),
+        )
+        .await
+        .unwrap();
+        assert!(!overflow);
+        assert!(rx.try_recv().is_err());
+        assert_eq!(String::from_utf8_lossy(&bytes), "ordinary line\ntrailing warning\n");
+        let events = events.lock().unwrap();
+        assert_eq!(events.len(), 2);
+        assert_eq!(events[0].code, "compiler.downloading_resource");
+        assert_eq!(events[0].resource, "xcolor.sty");
+        assert_eq!(events[0].count, 1);
+        assert_eq!(events[1].resource, "tikz.sty");
+        assert_eq!(events[1].count, 2);
     }
 }

@@ -4,7 +4,8 @@ export type KeymapActionId =
   | 'file.newProject'
   | 'file.openFolder'
   | 'file.importZip'
-  | 'file.saveAndCompile'
+  | 'file.save'
+  | 'file.compile'
   | 'file.closeTab'
   | 'file.closeAllUnpinned'
   | 'view.toggleSidebar'
@@ -53,11 +54,18 @@ export const KEYMAP_DEFINITIONS: readonly KeymapDefinition[] = [
     labelKey: 'menu:file.importZip',
   },
   {
-    id: 'file.saveAndCompile',
+    id: 'file.save',
     category: 'file',
     scope: 'global',
     defaultBinding: 'Ctrl+S',
-    labelKey: 'menu:file.saveAndCompile',
+    labelKey: 'menu:file.save',
+  },
+  {
+    id: 'file.compile',
+    category: 'file',
+    scope: 'global',
+    defaultBinding: 'Ctrl+Enter',
+    labelKey: 'menu:tools.compileDocument',
   },
   {
     id: 'file.closeTab',

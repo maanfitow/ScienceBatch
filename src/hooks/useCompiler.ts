@@ -66,7 +66,14 @@ export function useCompiler(options?: UseCompilerOptions) {
           params?: Record<string, string | number> | null;
         }>('workspace-compilation-progress', event => {
           if (activeCompilationKindRef.current !== 'workspace' || event.payload.jobId !== workspaceJobIdRef.current) return;
-          setStatusMessage(translateCompilerProgress(event.payload));
+          const translated = translateCompilerProgress(event.payload);
+          setStatusMessage(translated);
+          if (activeToastIdRef.current && event.payload.status === 'Downloading') {
+            toast.loading(translated, {
+              id: activeToastIdRef.current,
+              description: i18n.t('editor:compiler.downloadingAndCompilingDescription'),
+            });
+          }
         });
         if (disposed) stopWorkspace(); else unlistenWorkspace = stopWorkspace;
       } catch {
@@ -91,6 +98,7 @@ export function useCompiler(options?: UseCompilerOptions) {
       activeToastIdRef.current = null;
     }
 
+    activeCompilationKindRef.current = null;
     setIsCompiling(false);
     setCompilationStatus('idle');
     setStatusMessage('');
@@ -99,6 +107,7 @@ export function useCompiler(options?: UseCompilerOptions) {
       const workspaceJobId = workspaceJobIdRef.current;
       if (workspaceJobId) {
         workspaceJobIdRef.current = null;
+        explicitlyCancelledWorkspaceJobsRef.current.add(workspaceJobId);
         await invoke('cancel_workspace_compilation', { jobId: workspaceJobId });
       } else {
         await invoke('cancel_compilation');
@@ -112,7 +121,7 @@ export function useCompiler(options?: UseCompilerOptions) {
     request: WorkspaceCompileRequest,
     isCurrent: () => boolean,
   ): Promise<{ success: boolean; errors: DiagnosticItem[]; warnings: DiagnosticItem[]; pdfBytes: number[]; error?: { code: string; message: string; details?: unknown; diagnostics?: unknown[] } } | null> => {
-    if (activeCompilationKindRef.current === 'workspace') {
+    if (activeCompilationKindRef.current === 'workspace' && workspaceJobIdRef.current !== null) {
       return {
         success: false,
         errors: [],
@@ -127,12 +136,24 @@ export function useCompiler(options?: UseCompilerOptions) {
     const currentReqId = ++compilationIdRef.current;
     workspaceJobIdRef.current = request.jobId;
     const engineLabel = request.engine === 'typst' ? i18n.t('common:engines.typst') : i18n.t('common:engines.latex');
+    const downloading = Boolean(request.allowResourceDownload);
     setIsCompiling(true);
     setCompilationStatus('compiling');
-    setStatusMessage(i18n.t('editor:compiler.preparingWorkspace', { engine: engineLabel }));
-    const toastId = toast.loading(i18n.t('editor:compiler.compilingWorkspace', { engine: engineLabel }), {
-      description: i18n.t('editor:compiler.compilingWorkspaceDescription'),
-    });
+    setStatusMessage(
+      downloading
+        ? i18n.t('editor:compiler.downloadingAndCompilingWorkspace', { engine: engineLabel })
+        : i18n.t('editor:compiler.preparingWorkspace', { engine: engineLabel }),
+    );
+    const toastId = toast.loading(
+      downloading
+        ? i18n.t('editor:compiler.downloadingAndCompilingWorkspace', { engine: engineLabel })
+        : i18n.t('editor:compiler.compilingWorkspace', { engine: engineLabel }),
+      {
+        description: downloading
+          ? i18n.t('editor:compiler.downloadingAndCompilingDescription')
+          : i18n.t('editor:compiler.compilingWorkspaceDescription'),
+      },
+    );
     activeToastIdRef.current = toastId;
     try {
       const response = await invoke<CompileResponse>('compile_workspace_snapshot', { request });
@@ -196,8 +217,25 @@ export function useCompiler(options?: UseCompilerOptions) {
             : {}),
         }];
       }) ?? [];
-      const fallbackMessage = details === undefined ? displayMessage : `${displayMessage}\n${JSON.stringify(details, null, 2)}`;
-      const fallbackDiagnostic: DiagnosticItem = { severity: 'error', message: fallbackMessage, suggestion: i18n.t('editor:compiler.checkWorkspaceDiagnosticsSuggestion') };
+      const rawMissing = code === 'cache.unavailable_offline' && details && typeof details === 'object'
+        ? (details as Record<string, unknown>).missingResources
+        : null;
+      const missingNames = Array.isArray(rawMissing)
+        ? Array.from(new Set(rawMissing.flatMap(item => {
+            const p = item && typeof item === 'object' && 'path' in item ? (item as { path?: unknown }).path : null;
+            return typeof p === 'string' && p.length > 0 ? [p] : [];
+          })))
+        : [];
+      let fallbackMessage = details === undefined ? displayMessage : `${displayMessage}\n${JSON.stringify(details, null, 2)}`;
+      let fallbackSuggestion = i18n.t('editor:compiler.checkWorkspaceDiagnosticsSuggestion');
+      if (missingNames.length > 0) {
+        const preview = missingNames.slice(0, 8).join(', ');
+        fallbackMessage = missingNames.length > 8
+          ? i18n.t('errors:compiler.missingResourcesListMore', { files: preview, more: missingNames.length - 8 })
+          : i18n.t('errors:compiler.missingResourcesList', { files: preview });
+        fallbackSuggestion = i18n.t('errors:compiler.missingResourcesDownloadSuggestion');
+      }
+      const fallbackDiagnostic: DiagnosticItem = { severity: 'error', message: fallbackMessage, suggestion: fallbackSuggestion };
       const errorItems = structuredDiagnostics.filter(item => item.severity.toLowerCase() === 'error');
       const warningItems = structuredDiagnostics.filter(item => item.severity.toLowerCase() === 'warning');
       setCompilationStatus('error');
@@ -210,7 +248,7 @@ export function useCompiler(options?: UseCompilerOptions) {
       return { success: false, errors: errorItems.length ? errorItems : [fallbackDiagnostic], warnings: warningItems, pdfBytes: [], ...(code ? { error: { code, message, ...(details !== undefined ? { details } : {}), ...(diagnostics ? { diagnostics } : {}) } } : {}) };
     } finally {
       explicitlyCancelledWorkspaceJobsRef.current.delete(request.jobId);
-      if (currentReqId === compilationIdRef.current) {
+      if (currentReqId === compilationIdRef.current || workspaceJobIdRef.current === request.jobId) {
         workspaceJobIdRef.current = null;
         activeCompilationKindRef.current = null;
         setIsCompiling(false);
@@ -224,6 +262,7 @@ export function useCompiler(options?: UseCompilerOptions) {
     try { await invoke('cancel_workspace_compilation', { jobId }); } catch { /* The job may have finished already. */ }
     if (workspaceJobIdRef.current === jobId) {
       workspaceJobIdRef.current = null;
+      activeCompilationKindRef.current = null;
       if (activeToastIdRef.current) toast.dismiss(activeToastIdRef.current);
       activeToastIdRef.current = null;
       setIsCompiling(false);
@@ -235,6 +274,7 @@ export function useCompiler(options?: UseCompilerOptions) {
   // Cleanly reset right panel state (PDF canvas, errors, warnings, logs)
   const clearCompilationAndDiagnostics = useCallback(() => {
     cancelCompilation();
+    hasManualZoomRef.current = false;
     setPdfBytes(null);
     setSourceMap(null);
     setErrors([]);
@@ -395,6 +435,11 @@ export function useCompiler(options?: UseCompilerOptions) {
     hasManualZoomRef.current = true;
     window.dispatchEvent(new CustomEvent('sciencebatch:fit-width'));
   }, []);
+  const applyAutoFitZoom = useCallback((nextZoom: number): boolean => {
+    if (hasManualZoomRef.current) return false;
+    setZoomState(nextZoom);
+    return true;
+  }, []);
 
   return {
     pdfBytes,
@@ -422,5 +467,6 @@ export function useCompiler(options?: UseCompilerOptions) {
     handleZoomOut,
     handleZoomReset,
     handleFitWidth,
+    applyAutoFitZoom,
   };
 }

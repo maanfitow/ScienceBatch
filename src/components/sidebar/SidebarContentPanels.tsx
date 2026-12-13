@@ -49,6 +49,7 @@ interface SidebarContentPanelsProps {
   hasUnsavedChanges?: boolean;
   onOpenCloneRepository?: () => void;
   resources: ReturnType<typeof useProjectResources>;
+  onDownloadAndCompile?: () => void;
 }
 
 export const SidebarContentPanels: React.FC<SidebarContentPanelsProps> = ({
@@ -86,6 +87,7 @@ export const SidebarContentPanels: React.FC<SidebarContentPanelsProps> = ({
   hasUnsavedChanges,
   onOpenCloneRepository,
   resources,
+  onDownloadAndCompile,
 }) => {
   const isSplit = Boolean(activeTopTool && activeBottomTool);
 
@@ -187,6 +189,7 @@ export const SidebarContentPanels: React.FC<SidebarContentPanelsProps> = ({
               resources={resources}
               onClose={() => onCloseTool(slot)}
               onSelectLine={onSelectLine}
+              onDownloadAndCompile={onDownloadAndCompile}
               engine={engine}
             />
           </div>

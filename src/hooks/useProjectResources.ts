@@ -314,7 +314,8 @@ export function useProjectResources(
     const targetKey = JSON.stringify([snapshot.fingerprint, selectedKey]);
     const shouldAnalyze = lastAutomaticOpenRevisionRef.current !== openRevision
       || lastAutomaticTargetRef.current !== targetKey
-      || refreshAfterJobRef.current;
+      || refreshAfterJobRef.current
+      || (!plan && !error && !analysisQueueRef.current.running);
     if (!shouldAnalyze) return;
     lastAutomaticOpenRevisionRef.current = openRevision;
     lastAutomaticTargetRef.current = targetKey;
@@ -325,7 +326,7 @@ export function useProjectResources(
     queueMicrotask(() => {
       if (isOpenRef.current) void analyzeRef.current();
     });
-  }, [activeJobId, isOpen, isSidebarVisible, openRevision, selection, snapshot?.fingerprint]);
+  }, [activeJobId, error, isOpen, isSidebarVisible, openRevision, plan, selection, snapshot?.fingerprint]);
 
   const prepare = useCallback(async (): Promise<boolean> => {
     if (!snapshot || !plan || !isPlanFresh || activeJobRef.current) return false;
@@ -450,8 +451,22 @@ export function useProjectResources(
         || path.split('/').some(part => part === '..' || part === '.' || part.length === 0)) return [];
       return [path];
     });
-    setRecovery(candidates.length ? { fingerprint, paths: Array.from(new Set(candidates)).slice(0, 200) } : null);
+    setRecovery(prev => {
+      const existing = prev?.fingerprint === fingerprint ? prev.paths : [];
+      const merged = Array.from(new Set([...existing, ...candidates])).slice(0, 200);
+      return merged.length ? { fingerprint, paths: merged } : null;
+    });
   }, [isSnapshotCurrent]);
+
+  const clearRecovery = useCallback(() => {
+    setRecovery(null);
+  }, []);
+
+  const markCacheUpdated = useCallback(() => {
+    setRecovery(null);
+    refreshAfterJobRef.current = true;
+    setOpenRevision(previous => previous + 1);
+  }, []);
 
   const loadResourcePage = useCallback(async (cursor: string | null = null, force = false) => {
     if (!snapshot || !plan || !isPlanFresh || isResourcePageLoading) return;
@@ -586,5 +601,7 @@ export function useProjectResources(
     cancelJob,
     adoptExternalJob,
     finishExternalJob,
+    clearRecovery,
+    markCacheUpdated,
   };
 }

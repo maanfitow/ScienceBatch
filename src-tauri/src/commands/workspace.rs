@@ -11,7 +11,7 @@ use tokio::sync::{watch, OwnedMutexGuard};
 
 use crate::automation::bridge::{BridgeReply, WorkspaceBridge};
 use crate::automation::{
-    capture_snapshot, capture_virtual_snapshot, compile_snapshot, export_pdf_atomic,
+    capture_snapshot, capture_virtual_snapshot, export_pdf_atomic,
     AutomationError, AutomationService, OperationContext, ProjectSnapshot, PublicDiagnostic,
     PublicError, SnapshotFile, SnapshotFileKind, MAX_ASSET_BYTES, MAX_SNAPSHOT_BYTES,
 };
@@ -168,6 +168,8 @@ pub struct WorkspaceCompileRequest {
     pub workspace_identity: Value,
     #[serde(default)]
     pub template_assets: Option<TemplateAssetGrant>,
+    #[serde(default)]
+    pub allow_resource_download: bool,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
@@ -630,10 +632,36 @@ pub async fn compile_workspace_snapshot(
             },
         }),
     );
-    let result = compile_snapshot(
+    let progress_callback: Option<crate::automation::WorkerProgressCallback> =
+        if request.allow_resource_download {
+            let app_handle = app.clone();
+            let job_id = request.job_id.clone();
+            let workspace_identity = request.workspace_identity.clone();
+            Some(std::sync::Arc::new(move |event| {
+                let _ = app_handle.emit(
+                    "workspace-compilation-progress",
+                    serde_json::json!({
+                        "jobId": job_id,
+                        "workspaceIdentity": workspace_identity,
+                        "status": "Downloading",
+                        "message": format!("Downloading {} ({})...", event.resource, event.count),
+                        "code": event.code,
+                        "params": {
+                            "resource": event.resource,
+                            "count": event.count,
+                        },
+                    }),
+                );
+            }))
+        } else {
+            None
+        };
+    let result = crate::automation::compile_snapshot_with_progress(
         &snapshot,
         Duration::from_secs(timeout_seconds),
         cancellation.clone(),
+        request.allow_resource_download,
+        progress_callback,
     )
     .await
     .map_err(WorkspaceOperationError::from);

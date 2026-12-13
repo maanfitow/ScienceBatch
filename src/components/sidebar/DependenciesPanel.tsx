@@ -7,6 +7,7 @@ import {
   Download,
   HardDrive,
   Loader2,
+  RefreshCw,
   RotateCw,
   Search,
   X,
@@ -29,6 +30,7 @@ interface DependenciesPanelProps {
   resources: ResourcesModel;
   onClose: () => void;
   onSelectLine?: (line: number, file?: string | null) => void;
+  onDownloadAndCompile?: () => void;
   engine?: 'latex' | 'typst';
 }
 
@@ -36,6 +38,7 @@ export const DependenciesPanel: React.FC<DependenciesPanelProps> = ({
   resources,
   onClose,
   onSelectLine,
+  onDownloadAndCompile,
   engine,
 }) => {
   const { t } = useTranslation(['resources', 'common']);
@@ -142,6 +145,7 @@ export const DependenciesPanel: React.FC<DependenciesPanelProps> = ({
   ]);
 
   const missingOrInvalidCount = (summary?.missingResources ?? 0) + (summary?.invalidResources ?? 0);
+  const hasDynamicUnknowns = Boolean(!isTypst && summary && summary.unresolvedCount > 0);
 
   const statusPill = (() => {
     if (isTypst) return { label: t('resources:availability.builtIn'), tone: 'ready' };
@@ -151,7 +155,7 @@ export const DependenciesPanel: React.FC<DependenciesPanelProps> = ({
     if (needsDownload) {
       return {
         label: missingOrInvalidCount > 0
-          ? t('resources:panel.status.missing', { count: missingOrInvalidCount })
+          ? t(hasDynamicUnknowns ? 'resources:panel.status.missingPlus' : 'resources:panel.status.missing', { count: missingOrInvalidCount })
           : t('resources:panel.status.setup'),
         tone: 'warning',
       };
@@ -170,10 +174,13 @@ export const DependenciesPanel: React.FC<DependenciesPanelProps> = ({
       return t('resources:panel.summary.notVerified');
     }
     if (needsDownload) {
-      return t('resources:panel.summary.needsDownload', {
-        count: missingOrInvalidCount || 1,
-        size: formatBytes(summary?.estimatedTransferBytes),
-      });
+      return t(
+        hasDynamicUnknowns ? 'resources:panel.summary.needsDownloadDynamic' : 'resources:panel.summary.needsDownload',
+        {
+          count: missingOrInvalidCount || 1,
+          size: formatBytes(summary?.estimatedTransferBytes),
+        },
+      );
     }
     return t('resources:panel.summary.ready', { count: summary?.resolvedResources ?? 0 });
   })();
@@ -356,7 +363,7 @@ export const DependenciesPanel: React.FC<DependenciesPanelProps> = ({
             </div>
           )}
 
-          {!resources.activeJobId && (needsDownload || blocked || Boolean(resources.error)) ? (
+          {!resources.activeJobId && (needsDownload || blocked || Boolean(resources.error) || resources.recoveryPaths.length > 0) ? (
             <div
               className={`dependency-action-card ${blocked || resources.error ? 'is-error' : 'is-warning'}`}
               role="status"
@@ -374,22 +381,59 @@ export const DependenciesPanel: React.FC<DependenciesPanelProps> = ({
                     : summaryLine}
                 </span>
               </div>
-              <button
-                type="button"
-                className="dependency-primary-btn"
-                disabled={resources.errorAction === 'check' ? resources.isAnalyzing : !canDownload}
-                onClick={() => {
-                  if (resources.errorAction === 'check') void resources.analyze();
-                  else void resources.prepare();
-                }}
-              >
-                {resources.isAnalyzing ? (
-                  <Loader2 className="dependency-spin" size={14} aria-hidden="true" />
-                ) : (
-                  <Download size={14} aria-hidden="true" />
-                )}
-                <span>{resources.isAnalyzing ? t('resources:panel.checkingResources') : downloadLabel}</span>
-              </button>
+              {(() => {
+                const showDownloadAndCompile = Boolean(
+                  !isTypst
+                  && onDownloadAndCompile
+                  && (canDownload || resources.recoveryPaths.length > 0)
+                  && !blocked
+                  && !resources.activeJobId
+                  && !resources.isAnalyzing
+                  && resources.errorAction !== 'check',
+                );
+                if (showDownloadAndCompile && onDownloadAndCompile) {
+                  return (
+                    <>
+                      <button
+                        type="button"
+                        className="dependency-primary-btn"
+                        onClick={() => onDownloadAndCompile()}
+                      >
+                        <RefreshCw size={14} aria-hidden="true" />
+                        <span>{t('resources:dialog.downloadAndRecompile')}</span>
+                      </button>
+                      {canDownload && (
+                        <button
+                          type="button"
+                          className="dependency-secondary-btn"
+                          onClick={() => void resources.prepare()}
+                        >
+                          <Download size={14} aria-hidden="true" />
+                          <span>{downloadLabel}</span>
+                        </button>
+                      )}
+                    </>
+                  );
+                }
+                return (
+                  <button
+                    type="button"
+                    className="dependency-primary-btn"
+                    disabled={resources.errorAction === 'check' ? resources.isAnalyzing : !canDownload}
+                    onClick={() => {
+                      if (resources.errorAction === 'check') void resources.analyze();
+                      else void resources.prepare();
+                    }}
+                  >
+                    {resources.isAnalyzing ? (
+                      <Loader2 className="dependency-spin" size={14} aria-hidden="true" />
+                    ) : (
+                      <Download size={14} aria-hidden="true" />
+                    )}
+                    <span>{resources.isAnalyzing ? t('resources:panel.checkingResources') : downloadLabel}</span>
+                  </button>
+                );
+              })()}
               <div className="dependency-action-links">
                 <button
                   type="button"

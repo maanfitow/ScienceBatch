@@ -21,6 +21,8 @@ import { toast } from 'sonner';
 import { DiagnosticsView } from './DiagnosticsView';
 import { ContextMenu, ContextMenuAction } from './ContextMenu';
 import { DiagnosticItem, PdfSourceMap } from '../types';
+import { DEFAULT_KEYMAPS, formatBindingForDisplay } from '../settings/keymaps';
+import type { KeymapSettings } from '../types/settings';
 import {
   createPdfLinkService,
   createVirtualizedPdfRenderer,
@@ -114,6 +116,7 @@ interface PdfViewProps {
   onZoomOut?: () => void;
   onZoomReset?: () => void;
   onFitWidth?: () => void;
+  onAutoFitZoom?: (zoom: number) => boolean;
   isCompiling: boolean;
   errors: DiagnosticItem[];
   warnings: DiagnosticItem[];
@@ -121,8 +124,11 @@ interface PdfViewProps {
   activeTab: 'preview' | 'diagnostics';
   onTabChange: (tab: 'preview' | 'diagnostics') => void;
   onRetryCompile: () => void;
+  onDownloadAndCompile?: () => void;
+  hasMissingResources?: boolean;
   onSelectLine?: (line: number, file?: string | null, column?: number) => void;
   engine?: 'latex' | 'typst';
+  keymaps?: KeymapSettings;
 }
 
 export const PdfView: React.FC<PdfViewProps> = ({
@@ -134,6 +140,7 @@ export const PdfView: React.FC<PdfViewProps> = ({
   onZoomOut,
   onZoomReset,
   onFitWidth,
+  onAutoFitZoom,
   isCompiling,
   errors,
   warnings,
@@ -141,10 +148,14 @@ export const PdfView: React.FC<PdfViewProps> = ({
   activeTab,
   onTabChange,
   onRetryCompile,
+  onDownloadAndCompile,
+  hasMissingResources = false,
   onSelectLine,
   engine = 'latex',
+  keymaps = DEFAULT_KEYMAPS,
 }) => {
   const { t } = useTranslation(['editor', 'errors', 'common']);
+  const compileShortcut = formatBindingForDisplay(keymaps['file.compile']);
   const containerRef = useRef<HTMLDivElement>(null);
   const pagesContainerRef = useRef<HTMLDivElement>(null);
   const [numPages, setNumPages] = useState<number>(0);
@@ -190,6 +201,18 @@ export const PdfView: React.FC<PdfViewProps> = ({
   const renderedZoomRef = useRef<number>(zoom);
   const zoomRef = useRef<number>(zoom);
   zoomRef.current = zoom;
+  const hasAutoFittedRef = useRef<boolean>(false);
+  const onAutoFitZoomRef = useRef(onAutoFitZoom);
+  onAutoFitZoomRef.current = onAutoFitZoom;
+  const computeFitWidthZoom = useCallback((): number | null => {
+    if (!containerRef.current) return null;
+    const containerWidth = containerRef.current.clientWidth;
+    const pageWidth = firstPageWidthRef.current || 595.28;
+    const availableWidth = containerWidth - 48;
+    if (availableWidth <= 0 || pageWidth <= 0) return null;
+    const calculated = availableWidth / pageWidth;
+    return Math.min(Math.max(Number(calculated.toFixed(2)), 0.25), 5.0);
+  }, []);
   const targetScrollRef = useRef<{ left: number; top: number } | null>(null);
   const [isHudVisible, setIsHudVisible] = useState<boolean>(false);
   const hudTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -513,6 +536,7 @@ export const PdfView: React.FC<PdfViewProps> = ({
     pdfDocRef.current = null;
 
     if (!pdfBytes || pdfBytes.length === 0) {
+      hasAutoFittedRef.current = false;
       setNumPages(0);
       setCurrentPage(1);
       setIsLoadingPdf(false);
@@ -571,7 +595,19 @@ export const PdfView: React.FC<PdfViewProps> = ({
         setNumPages(pdfDoc.numPages);
 
         if (activeTabRef.current === 'preview' && pagesContainerRef.current) {
-          syncAndScheduleVirtualRender(pdfDoc, zoomRef.current, { isNewDocument: true });
+          let initialZoom = zoomRef.current;
+          if (!hasAutoFittedRef.current) {
+            const fitZoom = computeFitWidthZoom();
+            if (fitZoom !== null) {
+              hasAutoFittedRef.current = true;
+              if (onAutoFitZoomRef.current?.(fitZoom)) {
+                initialZoom = fitZoom;
+                zoomRef.current = fitZoom;
+              }
+            }
+          }
+          renderedZoomRef.current = initialZoom;
+          syncAndScheduleVirtualRender(pdfDoc, initialZoom, { isNewDocument: true });
           void hydrateRemainingPageDimensions(pdfDoc, hydrationSeq);
           await virtualRendererRef.current?.waitForIdle();
         }
@@ -620,12 +656,29 @@ export const PdfView: React.FC<PdfViewProps> = ({
       pagesContainerRef.current.children.length === 0;
 
     if (needsImmediateRender) {
-      syncAndScheduleVirtualRender(pdfDocRef.current, zoomRef.current);
+      let renderZoom = zoomRef.current;
+      if (!hasAutoFittedRef.current) {
+        const fitZoom = computeFitWidthZoom();
+        if (fitZoom !== null) {
+          hasAutoFittedRef.current = true;
+          if (onAutoFitZoomRef.current?.(fitZoom)) {
+            renderZoom = fitZoom;
+            zoomRef.current = fitZoom;
+          }
+        }
+      }
+      renderedZoomRef.current = renderZoom;
+      syncAndScheduleVirtualRender(pdfDocRef.current, renderZoom);
+      return;
+    }
+
+    if (renderedZoomRef.current === zoomRef.current) {
       return;
     }
 
     const timer = setTimeout(() => {
       if (pdfDocRef.current) {
+        renderedZoomRef.current = zoomRef.current;
         syncAndScheduleVirtualRender(pdfDocRef.current, zoomRef.current);
       }
     }, 180);
@@ -702,13 +755,8 @@ export const PdfView: React.FC<PdfViewProps> = ({
   // Listen for toolbar 'Fit to Width' requests
   useEffect(() => {
     const handleFitWidthEvent = () => {
-      if (!containerRef.current || !onZoomChange) return;
-      const containerWidth = containerRef.current.clientWidth;
-      const pageWidth = firstPageWidthRef.current || 595.28;
-      const availableWidth = containerWidth - 48;
-      if (availableWidth > 0 && pageWidth > 0) {
-        const calculated = availableWidth / pageWidth;
-        const clamped = Math.min(Math.max(Number(calculated.toFixed(2)), 0.25), 5.0);
+      const clamped = computeFitWidthZoom();
+      if (clamped !== null && onZoomChange) {
         onZoomChange(clamped);
       }
     };
@@ -1208,9 +1256,12 @@ export const PdfView: React.FC<PdfViewProps> = ({
             warnings={warnings}
             rawLog={rawLog}
             onRetryCompile={onRetryCompile}
+            onDownloadAndCompile={onDownloadAndCompile}
+            hasMissingResources={hasMissingResources}
             isCompiling={isCompiling}
             onSelectLine={onSelectLine}
             engine={engine}
+            compileShortcut={compileShortcut}
           />
         ) : (
           <div
@@ -1255,7 +1306,7 @@ export const PdfView: React.FC<PdfViewProps> = ({
                   <Trans
                     ns="editor"
                     i18nKey="pdf.emptyHint"
-                    values={{ shortcut: 'Ctrl + S', action: t('common:actions.compile') }}
+                    values={{ shortcut: compileShortcut, action: t('common:actions.compile') }}
                     components={{ shortcutTag: <strong />, actionTag: <strong /> }}
                   />
                 </p>

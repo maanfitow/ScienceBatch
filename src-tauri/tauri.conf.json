@@ -42,5 +42,16 @@
         "installerHooks": "./nsis/hooks.nsh"
       }
     }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDI1OUFGMTVCM0Q3OUJFRTIKUldUaXZuazlXL0dhSlhORzQ2UjhZSmo3VGhTSHd2MmMzUkVac080RjNhNC9uZ0pPS3hkUGNsYlIK",
+      "endpoints": [
+        "https://github.com/maanfitow/ScienceBatch/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
   }
 }

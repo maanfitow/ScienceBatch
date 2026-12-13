@@ -40,7 +40,7 @@
     "copied": "Copiado",
     "copyRawLogTooltip": "Copiar registro completo del compilador (texput.log)",
     "copyRawLog": "Copiar registro",
-    "recompileTooltip": "Iniciar recompilación de {{engine}} (Ctrl + S)",
+    "recompileTooltip": "Iniciar recompilación de {{engine}} ({{shortcut}})",
     "compiling": "Compilando...",
     "recompile": "Recompilar",
     "typstError": "Error de Typst",
@@ -286,6 +286,8 @@
     "preparingWorkspace": "Preparando instantánea del espacio de trabajo {{engine}} en memoria...",
     "compilingWorkspace": "Compilando espacio de trabajo {{engine}}...",
     "compilingWorkspaceDescription": "Procesando los búferes actuales del editor en memoria",
+    "downloadingAndCompilingWorkspace": "Resolviendo dependencias restantes de {{engine}} y compilando...",
+    "downloadingAndCompilingDescription": "Descargando fuentes y paquetes dinámicos descubiertos al compilar",
     "preparingCompiler": "Preparando compilador {{engine}} en memoria...",
     "compilingDocument": "Compilando documento {{engine}}...",
     "compilingDocumentDescription": "Procesando en VFS en RAM",
@@ -327,6 +329,7 @@
     "cancelling": "Deteniendo y finalizando el proceso de recursos...",
     "downloadStillRunning": "La descarga sigue en curso.",
     "openDialogAction": "Recursos del proyecto…",
+    "downloadAndCompileAction": "Descargar y compilar",
     "packs": {
       "latexBasic": "LaTeX básico",
       "latexIeeetran": "Artículo IEEEtran",
@@ -391,12 +394,13 @@
   "compilerProgress": {
     "compiler": {
       "starting": "Iniciando compilador {{engine}} en memoria...",
-      "compiling": "Compilando documento {{engine}} en RAM (trabajo {{jobId}})...",
+      "compiling": "Compilando {{engine}} en memoria...",
       "completed": "PDF generado correctamente.",
       "error": "La compilación informó errores.",
       "cancelled": "Compilación cancelada.",
-      "workspace_started": "Compilando la instantánea actual del espacio de trabajo ({{jobId}})",
-      "workspace_finished": "Compilación del espacio de trabajo {{status}} ({{jobId}})"
+      "workspace_started": "Compilando documento...",
+      "workspace_finished": "Compilación {{status}}",
+      "downloading_resource": "Resolviendo dependencias adicionales: {{resource}} (+{{count}})"
     },
     "workspaceFinishedStatuses": {
       "finished": "finalizada",

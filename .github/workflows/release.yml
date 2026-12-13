@@ -75,6 +75,7 @@ jobs:
           cat > src-tauri/target/pandoc-portable/appimage-config.json <<'EOF'
           {
             "bundle": {
+              "createUpdaterArtifacts": true,
               "linux": {
                 "appimage": {
                   "files": {
@@ -93,13 +94,22 @@ jobs:
           APPIMAGE_EXTRACT_AND_RUN: '1'
           SCIENCEBATCH_GITHUB_CLIENT_ID: ${{ vars.SCIENCEBATCH_GITHUB_CLIENT_ID }}
           SCIENCEBATCH_GITLAB_CLIENT_ID: ${{ vars.SCIENCEBATCH_GITLAB_CLIENT_ID }}
-        run: pnpm tauri build --bundles appimage --config src-tauri/target/pandoc-portable/appimage-config.json
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if [ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
+            node -e "const fs=require('fs');const p='src-tauri/target/pandoc-portable/appimage-config.json';const c=JSON.parse(fs.readFileSync(p,'utf8'));c.bundle.createUpdaterArtifacts=false;fs.writeFileSync(p,JSON.stringify(c,null,2));"
+          fi
+          pnpm tauri build --bundles appimage --config src-tauri/target/pandoc-portable/appimage-config.json
 
       - name: Stage Linux release artifacts
         run: |
           mkdir -p release-assets
           cp src-tauri/target/release/bundle/deb/*.deb release-assets/
           cp src-tauri/target/release/bundle/appimage/*.AppImage release-assets/
+          for sig in src-tauri/target/release/bundle/appimage/*.AppImage.sig; do
+            if [ -f "$sig" ]; then cp "$sig" release-assets/; fi
+          done
           ls -la release-assets
 
       - name: Upload Linux artifacts
@@ -173,6 +183,8 @@ jobs:
         env:
           SCIENCEBATCH_GITHUB_CLIENT_ID: ${{ vars.SCIENCEBATCH_GITHUB_CLIENT_ID }}
           SCIENCEBATCH_GITLAB_CLIENT_ID: ${{ vars.SCIENCEBATCH_GITLAB_CLIENT_ID }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         shell: pwsh
         run: |
           $tauriConfig = Get-Content -Raw "src-tauri/tauri.conf.json" | ConvertFrom-Json
@@ -184,13 +196,18 @@ jobs:
             }
           }
 
+          $updaterArgs = @()
+          if (-not [string]::IsNullOrWhiteSpace($env:TAURI_SIGNING_PRIVATE_KEY)) {
+            $updaterArgs = @("--config", "src-tauri/tauri.updater.conf.json")
+          }
+
           if ($isMsiCompatible) {
             [System.IO.File]::AppendAllText($env:GITHUB_ENV, "WINDOWS_BUILD_MSI=true`n")
-            pnpm tauri build --bundles "nsis,msi"
+            pnpm tauri build --bundles "nsis,msi" @updaterArgs
           } else {
             Write-Host "Skipping WiX MSI bundle for non-numeric pre-release version '$appVersion' (WiX ProductVersion only accepts numeric prerelease <= 65535); building NSIS + portable zip."
             [System.IO.File]::AppendAllText($env:GITHUB_ENV, "WINDOWS_BUILD_MSI=false`n")
-            pnpm tauri build --bundles "nsis"
+            pnpm tauri build --bundles "nsis" @updaterArgs
           }
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
@@ -202,12 +219,18 @@ jobs:
           New-Item -ItemType Directory -Force -Path $releaseAssets, $portableStage | Out-Null
 
           Copy-Item -Path "src-tauri/target/release/bundle/nsis/*.exe" -Destination $releaseAssets -Force
+          Get-ChildItem -Path "src-tauri/target/release/bundle/nsis" -Filter "*.sig" -ErrorAction SilentlyContinue | ForEach-Object {
+            Copy-Item -Path $_.FullName -Destination $releaseAssets -Force
+          }
           if ($env:WINDOWS_BUILD_MSI -eq "true") {
             $msiFiles = Get-ChildItem -Path "src-tauri/target/release/bundle/msi" -Filter "*.msi" -ErrorAction Stop
             if (-not $msiFiles) {
               throw "Expected .msi bundle was not generated."
             }
             Copy-Item -Path $msiFiles.FullName -Destination $releaseAssets -Force
+            Get-ChildItem -Path "src-tauri/target/release/bundle/msi" -Filter "*.sig" -ErrorAction SilentlyContinue | ForEach-Object {
+              Copy-Item -Path $_.FullName -Destination $releaseAssets -Force
+            }
           }
 
           Copy-Item -Path "src-tauri/target/release/sciencebatch.exe" -Destination $portableStage -Force
@@ -254,11 +277,33 @@ jobs:
     runs-on: ubuntu-24.04
 
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
       - name: Download all build artifacts
         uses: actions/download-artifact@v4
         with:
           path: release-artifacts
           merge-multiple: true
+
+      - name: Generate Tauri updater manifest (latest.json)
+        run: |
+          if ls release-artifacts/*.sig >/dev/null 2>&1; then
+            node scripts/generate-updater-manifest.mjs \
+              --dir release-artifacts \
+              --tag "${{ github.ref_name }}" \
+              --repo "${{ github.repository }}" \
+              --output release-artifacts/latest.json \
+              --require-signatures
+            cat release-artifacts/latest.json
+          else
+            echo "No .sig files present (TAURI_SIGNING_PRIVATE_KEY secret not set); skipping latest.json generation."
+          fi
 
       - name: Generate SHA256SUMS.txt
         run: |

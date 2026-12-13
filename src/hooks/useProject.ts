@@ -26,6 +26,17 @@ interface UseProjectOptions {
   onEnterWelcomeMode?: () => void;
 }
 
+const normalizePathKey = (value: string): string => (
+  value.replace(/\\/g, '/').replace(/\/+/g, '/').replace(/^([A-Z]):\//, (_, d: string) => `${d.toLowerCase()}:/`)
+);
+
+const joinProjectPath = (base: string, rel: string): string => {
+  const sep = base.includes('\\') && !base.includes('/') ? '\\' : '/';
+  const cleanBase = base.replace(/[/\\]+$/, '');
+  const cleanRel = rel.replace(/^[/\\]+/, '');
+  return cleanBase ? `${cleanBase}${sep}${cleanRel}` : cleanRel;
+};
+
 const replacePathPrefix = (candidate: string, fromPath: string, toPath: string): string | null => {
   const normCandidate = candidate.replace(/[/\\]+$/, '');
   const normFrom = fromPath.replace(/[/\\]+$/, '');
@@ -484,9 +495,10 @@ export function useProject({
     }
   }, [engine, setTabs]);
 
-  // Save current active file to disk and trigger compilation
-  const saveFile = useCallback(async () => {
+  // Save current active file to disk and optionally trigger compilation
+  const saveFile = useCallback(async (options?: { compileAfterSave?: boolean }) => {
     if (workspaceOperationBusy()) return;
+    const shouldCompile = options?.compileAfterSave ?? false;
     const currentRoot = projectRootRef.current || projectRoot;
     const activeTab = tabsRef.current.find(tab => tab.id === activeTabRef.current);
     const currentActive = activeTab?.kind === 'source' ? activeTab.path : null;
@@ -510,6 +522,10 @@ export function useProject({
         console.error(e);
         return;
       }
+    }
+
+    if (!shouldCompile) {
+      return;
     }
 
     // Resolve full path to main file
@@ -658,7 +674,7 @@ export function useProject({
       mainFilePathRef.current = detectedMain;
 
       // Load main file content
-      const fullMainPath = `${targetPath}/${detectedMain}`;
+      const fullMainPath = joinProjectPath(targetPath, detectedMain);
       let contentToLoad = detectedEngine === 'typst' ? getDefaultTypstSource(i18n.language) : getDefaultLatexSource(i18n.language);
       try {
         contentToLoad = await invoke<string>('read_file_content', { path: fullMainPath });
@@ -869,9 +885,13 @@ export function useProject({
     if (workspaceOperationBusy()) return;
     const kind = isProjectAsset(filePath) ? 'asset' : 'source';
     const id = `${kind}:${filePath}`;
-    if (tabsRef.current.some(tab => tab.id === id)) {
-      if (permanent) promoteTab(id);
-      activateTab(id);
+    const targetKey = normalizePathKey(filePath);
+    const existingTab = tabsRef.current.find(
+      tab => tab.id === id || (tab.kind === kind && tab.path != null && normalizePathKey(tab.path) === targetKey),
+    );
+    if (existingTab) {
+      if (permanent) promoteTab(existingTab.id);
+      activateTab(existingTab.id);
       return;
     }
     const request = ++fileRequestRef.current;
@@ -887,7 +907,11 @@ export function useProject({
 
   const setMainFile = useCallback(async (filePath: string) => {
     if (!projectRoot || workspaceOperationBusy()) return;
-    const relName = filePath.replace(`${projectRoot}/`, '');
+    const normRoot = projectRoot.replace(/\\/g, '/').replace(/\/+$/, '');
+    const normFile = filePath.replace(/\\/g, '/');
+    const relName = normFile.toLowerCase().startsWith(`${normRoot.toLowerCase()}/`)
+      ? normFile.slice(normRoot.length + 1)
+      : filePath;
     setMainFilePath(relName);
     mainFilePathRef.current = relName;
 
@@ -918,7 +942,7 @@ export function useProject({
     const cleanParent = (parentDir || root).replace(/[/\\]+$/, '');
     const cleanName = name.trim().replace(/^[/\\]+|[/\\]+$/g, '');
     if (!cleanName) return;
-    const fullPath = `${cleanParent}/${cleanName}`;
+    const fullPath = joinProjectPath(cleanParent, cleanName);
     try {
       if (workspaceOperationBusy()) return;
       await invoke('create_project_file', { projectRoot: root, path: fullPath });
@@ -938,7 +962,7 @@ export function useProject({
     const cleanParent = (parentDir || root).replace(/[/\\]+$/, '');
     const cleanName = name.trim().replace(/^[/\\]+|[/\\]+$/g, '');
     if (!cleanName) return;
-    const fullPath = `${cleanParent}/${cleanName}`;
+    const fullPath = joinProjectPath(cleanParent, cleanName);
     try {
       if (workspaceOperationBusy()) return;
       await invoke('create_project_directory', { projectRoot: root, path: fullPath });
