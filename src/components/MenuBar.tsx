@@ -57,6 +57,7 @@ interface MenuBarProps {
   onImportZip: () => void;
   onCloneRepository?: () => void;
   onSaveFile: () => void;
+  compileOnSave?: boolean;
   onImportFiles?: () => void;
   onExportPdf: () => void;
   onExportZip: () => void;
@@ -110,6 +111,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
   onImportZip,
   onCloneRepository,
   onSaveFile,
+  compileOnSave = false,
   onImportFiles,
   onExportPdf,
   onExportZip,
@@ -428,9 +430,9 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                     <span className="menu-item-icon" aria-hidden="true">
                       <Save size={14} />
                     </span>
-                    <span>{t('menu:file.saveAndCompile')}</span>
+                    <span>{t(compileOnSave ? 'menu:file.saveAndCompile' : 'menu:file.save')}</span>
                   </div>
-                  {renderShortcut(keymaps['file.saveAndCompile'])}
+                  {renderShortcut(keymaps['file.save'])}
                 </button>
 
                 {resolvedHasProjectFolder && (
@@ -1060,7 +1062,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                   </span>
                   <span>{t('menu:tools.compileDocument')}</span>
                 </div>
-                {renderShortcut(keymaps['file.saveAndCompile'])}
+                {renderShortcut(keymaps['file.compile'])}
               </button>
             )}
 

@@ -14,6 +14,8 @@ pub fn run() {
     let app = tauri::Builder::default()
         .setup(|app| {
             use tauri::Manager;
+            #[cfg(desktop)]
+            app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
             let workspace_bridge =
                 crate::automation::bridge::WorkspaceBridge::start(app.handle().clone())
                     .map_err(std::io::Error::other)?;
@@ -28,6 +30,7 @@ pub fn run() {
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_process::init())
         .invoke_handler(tauri::generate_handler![
             commands::compile::compile_document,
             commands::compile::compile_latex,

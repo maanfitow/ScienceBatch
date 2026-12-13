@@ -4,14 +4,10 @@ use std::io::Read;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
-#[tokio::main]
-async fn main() {
+fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().is_some_and(|a| a == "--git-credential") {
         std::process::exit(sciencebatch_lib::commands::git_auth::run_git_credential_helper());
-    }
-    if let Some(exit_code) = sciencebatch_lib::automation::mcp::run_cli_command(&args).await {
-        std::process::exit(exit_code);
     }
     if args.first().is_some_and(|a| a == "--automation-worker") {
         sciencebatch_lib::automation::run_automation_worker();
@@ -30,6 +26,17 @@ async fn main() {
     {
         sciencebatch_lib::automation::run_resource_project_worker();
         return;
+    }
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .expect("Cannot initialize async runtime");
+    runtime.block_on(async_main(args));
+}
+
+async fn async_main(args: Vec<String>) {
+    if let Some(exit_code) = sciencebatch_lib::automation::mcp::run_cli_command(&args).await {
+        std::process::exit(exit_code);
     }
     let (command, request, context, flag_error) = parse_args(&args);
     if command == "help" || command == "version" {

@@ -618,13 +618,143 @@ mod tests {
             "Expected non-empty pages[0].boxes"
         );
     }
+
+    #[test]
+    fn host_font_probe_detection_allows_only_font_directories_and_rejects_escapes() {
+        assert!(is_host_font_probe(r"C:\Windows\Fonts\arial.ttf"));
+        assert!(is_host_font_probe(r"C:\Windows\Fonts\arial.ttf.otf"));
+        assert!(is_host_font_probe(
+            r"C:\Users\Alice\AppData\Local\Microsoft\Windows\Fonts\Custom.otf"
+        ));
+        assert!(is_host_font_probe("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"));
+        assert!(is_host_font_probe("/System/Library/Fonts/Helvetica.ttc"));
+
+        assert!(!is_host_font_probe("../secret.tex"));
+        assert!(!is_host_font_probe("/etc/passwd"));
+        assert!(!is_host_font_probe(r"C:\Windows\win.ini"));
+        assert!(!is_host_font_probe(r"C:\Windows\Fonts\..\win.ini"));
+        assert!(!is_host_font_probe(r"C:\Windows\Fonts\notes.txt"));
+        assert!(!is_host_font_probe(r"C:\Users\Alice\Desktop\secret.ttf"));
+    }
+
+    #[test]
+    fn missing_font_probe_does_not_trigger_path_outside_project_and_real_escapes_still_fail() {
+        let mut font_files = BTreeMap::new();
+        let font_main = b"\\documentclass{article}\n\\begin{document}\n\\font\\foo=nonexistentfontname123\\foo Hi\n\\end{document}\n".to_vec();
+        font_files.insert(
+            "main.tex".to_owned(),
+            super::super::SnapshotFile {
+                bytes: font_main.clone(),
+                kind: super::super::SnapshotFileKind::Text,
+            },
+        );
+        let font_snapshot = ProjectSnapshot {
+            engine: "latex".to_owned(),
+            root: PathBuf::from("."),
+            main_file: "main.tex".to_owned(),
+            total_bytes: font_main.len(),
+            files: font_files,
+        };
+        let font_err = compile_in_memory(&font_snapshot);
+        assert!(
+            !matches!(&font_err, Err(err) if err.code == "path.outside_project"),
+            "Host font probe must not be misclassified as path.outside_project: {font_err:?}"
+        );
+
+        let mut escape_files = BTreeMap::new();
+        let escape_main = b"\\documentclass{article}\n\\begin{document}\n\\input{../outside.tex}\n\\end{document}\n".to_vec();
+        escape_files.insert(
+            "main.tex".to_owned(),
+            super::super::SnapshotFile {
+                bytes: escape_main.clone(),
+                kind: super::super::SnapshotFileKind::Text,
+            },
+        );
+        let escape_snapshot = ProjectSnapshot {
+            engine: "latex".to_owned(),
+            root: PathBuf::from("."),
+            main_file: "main.tex".to_owned(),
+            total_bytes: escape_main.len(),
+            files: escape_files,
+        };
+        let err = compile_in_memory(&escape_snapshot)
+            .expect_err("Path traversal input must fail with path.outside_project");
+        assert_eq!(err.code, "path.outside_project");
+    }
+}
+
+fn is_host_font_probe(name: &str) -> bool {
+    if name.is_empty() || name.contains('\0') {
+        return false;
+    }
+    let lower = name.replace('\\', "/").to_ascii_lowercase();
+    if lower.split('/').any(|segment| segment == "..") {
+        return false;
+    }
+    const FONT_EXTS: &[&str] = &[
+        ".ttf", ".otf", ".ttc", ".pfb", ".pfa", ".afm", ".woff", ".woff2", ".dfont", ".fon",
+    ];
+    if !FONT_EXTS.iter().any(|ext| lower.ends_with(ext)) {
+        return false;
+    }
+    let has_windows_font_prefix = {
+        let bytes = lower.as_bytes();
+        bytes.len() > 3
+            && bytes[0].is_ascii_alphabetic()
+            && bytes[1] == b':'
+            && bytes[2] == b'/'
+            && (lower[3..].starts_with("windows/fonts/")
+                || (lower[3..].starts_with("users/")
+                    && lower.contains("/appdata/local/microsoft/windows/fonts/")))
+    };
+    let has_env_font_prefix = ["WINDIR", "LOCALAPPDATA"].iter().any(|var| {
+        std::env::var(var).ok().is_some_and(|val| {
+            let mut base = val.replace('\\', "/").to_ascii_lowercase();
+            if !base.ends_with('/') {
+                base.push('/');
+            }
+            if *var == "WINDIR" {
+                lower.starts_with(&format!("{base}fonts/"))
+            } else {
+                lower.starts_with(&format!("{base}microsoft/windows/fonts/"))
+            }
+        })
+    });
+    let has_unix_font_prefix = [
+        "/usr/share/fonts/",
+        "/usr/local/share/fonts/",
+        "/etc/fonts/",
+        "/system/library/fonts/",
+        "/library/fonts/",
+    ]
+    .iter()
+    .any(|prefix| lower.starts_with(prefix))
+        || (lower.starts_with("/users/") && lower.contains("/library/fonts/"))
+        || std::env::var("HOME").ok().is_some_and(|home| {
+            let mut base = home.replace('\\', "/").to_ascii_lowercase();
+            if !base.ends_with('/') {
+                base.push('/');
+            }
+            lower.starts_with(&format!("{base}.local/share/fonts/"))
+                || lower.starts_with(&format!("{base}.fonts/"))
+                || lower.starts_with(&format!("{base}library/fonts/"))
+        });
+
+    has_windows_font_prefix || has_env_font_prefix || has_unix_font_prefix
 }
 
 pub(crate) fn compile_in_memory(
     snapshot: &ProjectSnapshot,
 ) -> Result<CompileResponse, AutomationError> {
+    compile_in_memory_with_options(snapshot, false)
+}
+
+pub(crate) fn compile_in_memory_with_options(
+    snapshot: &ProjectSnapshot,
+    allow_resource_download: bool,
+) -> Result<CompileResponse, AutomationError> {
     match snapshot.engine.as_str() {
-        "latex" => compile_latex(snapshot),
+        "latex" => compile_latex(snapshot, allow_resource_download),
         "typst" => compile_typst(snapshot),
         _ => Err(as_error(
             "engine.unsupported",
@@ -653,7 +783,10 @@ fn failure_response(message: &str, file: Option<String>) -> CompileResponse {
     }
 }
 
-fn compile_latex(snapshot: &ProjectSnapshot) -> Result<CompileResponse, AutomationError> {
+fn compile_latex(
+    snapshot: &ProjectSnapshot,
+    allow_resource_download: bool,
+) -> Result<CompileResponse, AutomationError> {
     use std::io::Cursor;
     use std::str::FromStr;
     use tectonic::driver::{OutputFormat, ProcessingSessionBuilder};
@@ -695,7 +828,8 @@ fn compile_latex(snapshot: &ProjectSnapshot) -> Result<CompileResponse, Automati
             3,
         ));
     };
-    if super::resource_project::starter_resource_bytes("latex.ltx")?.is_none()
+    if !allow_resource_download
+        && super::resource_project::starter_resource_bytes("latex.ltx")?.is_none()
         && super::resource_project::verified_cached_bytes("latex.ltx")?.is_none()
     {
         let mut misses = IndexedResourceMisses::default();
@@ -723,6 +857,9 @@ fn compile_latex(snapshot: &ProjectSnapshot) -> Result<CompileResponse, Automati
         indexed_by_basename: BTreeMap<String, Vec<String>>,
         missing_resources: Arc<Mutex<IndexedResourceMisses>>,
         integrity_error: Arc<Mutex<Option<AutomationError>>>,
+        allow_download: bool,
+        fetcher: Mutex<Option<super::resource_prepare::PinnedResourceFetcher>>,
+        downloaded_count: std::sync::atomic::AtomicUsize,
     }
     impl IoProvider for StrictBundle {
         fn input_open_name(
@@ -789,11 +926,69 @@ fn compile_latex(snapshot: &ProjectSnapshot) -> Result<CompileResponse, Automati
                         InputOrigin::Other,
                     )),
                     Ok(None) => {
-                        self.missing_resources
-                            .lock()
-                            .unwrap_or_else(|poison| poison.into_inner())
-                            .record(resource);
-                        OpenResult::NotAvailable
+                        if self.allow_download {
+                            let mut fetcher_guard = self
+                                .fetcher
+                                .lock()
+                                .unwrap_or_else(|poison| poison.into_inner());
+                            if fetcher_guard.is_none() {
+                                match super::resource_prepare::PinnedResourceFetcher::new(
+                                    512 * 1024 * 1024,
+                                    512 * 1024 * 1024,
+                                ) {
+                                    Ok(fetcher) => *fetcher_guard = Some(fetcher),
+                                    Err(error) => {
+                                        eprintln!(
+                                            "Resource fetcher initialization error for '{}': {}",
+                                            resource.path, error.message
+                                        );
+                                        *self
+                                            .integrity_error
+                                            .lock()
+                                            .unwrap_or_else(|poison| poison.into_inner()) =
+                                            Some(error);
+                                        return OpenResult::Err(tectonic_errors::Error::msg(
+                                            "on-demand resource fetcher could not be initialized",
+                                        ));
+                                    }
+                                }
+                            }
+                            let count = self
+                                .downloaded_count
+                                .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+                                + 1;
+                            eprintln!(
+                                "SCIENCEBATCH_PROGRESS {}",
+                                json!({"code": "compiler.downloading_resource", "resource": resource.path, "count": count})
+                            );
+                            match fetcher_guard.as_mut().unwrap().fetch_and_cache(&resource) {
+                                Ok(bytes) => OpenResult::Ok(InputHandle::new(
+                                    name,
+                                    Cursor::new(bytes),
+                                    InputOrigin::Other,
+                                )),
+                                Err(error) => {
+                                    eprintln!(
+                                        "Resource download error for '{}': {}",
+                                        resource.path, error.message
+                                    );
+                                    *self
+                                        .integrity_error
+                                        .lock()
+                                        .unwrap_or_else(|poison| poison.into_inner()) =
+                                        Some(error);
+                                    OpenResult::Err(tectonic_errors::Error::msg(
+                                        "on-demand resource fetch failed",
+                                    ))
+                                }
+                            }
+                        } else {
+                            self.missing_resources
+                                .lock()
+                                .unwrap_or_else(|poison| poison.into_inner())
+                                .record(resource);
+                            OpenResult::NotAvailable
+                        }
                     }
                     Err(error) => {
                         *self
@@ -850,6 +1045,9 @@ fn compile_latex(snapshot: &ProjectSnapshot) -> Result<CompileResponse, Automati
             let normalized = match super::project::normalize_project_path(name) {
                 Ok(p) => p,
                 Err(_) => {
+                    if is_host_font_probe(name) {
+                        return OpenResult::NotAvailable;
+                    }
                     self.denied
                         .store(true, std::sync::atomic::Ordering::Relaxed);
                     return OpenResult::Err(tectonic_errors::Error::msg(
@@ -943,6 +1141,9 @@ fn compile_latex(snapshot: &ProjectSnapshot) -> Result<CompileResponse, Automati
             indexed_by_basename,
             missing_resources: missing_resources.clone(),
             integrity_error: integrity_error.clone(),
+            allow_download: allow_resource_download,
+            fetcher: Mutex::new(None),
+            downloaded_count: std::sync::atomic::AtomicUsize::new(0),
         }))
         .project_io_provider(Box::new(project_io))
         .allow_external_tools(false)

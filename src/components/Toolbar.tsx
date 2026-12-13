@@ -42,6 +42,8 @@ interface ToolbarProps {
   sidebarOpen: boolean;
   onToggleSidebar: () => void;
   hasOpenProject: boolean;
+  compileOnSave?: boolean;
+  onToggleCompileOnSave?: (enabled: boolean) => void;
   keymaps?: KeymapSettings;
   pandoc?: PandocModel;
   onExportDocx?: () => void;
@@ -67,6 +69,8 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   sidebarOpen,
   onToggleSidebar,
   hasOpenProject,
+  compileOnSave = false,
+  onToggleCompileOnSave,
   keymaps = DEFAULT_KEYMAPS,
   pandoc,
   onExportDocx,
@@ -75,7 +79,8 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   const { t } = useTranslation(['menu', 'common']);
   const [isExportOpen, setIsExportOpen] = useState(false);
   const exportDropdownRef = useRef<HTMLDivElement>(null);
-  const compileShortcut = formatBindingForDisplay(keymaps['file.saveAndCompile']);
+  const compileShortcut = formatBindingForDisplay(keymaps['file.compile']);
+  const saveShortcut = formatBindingForDisplay(keymaps['file.save']);
   const toggleSidebarShortcut = formatBindingForDisplay(keymaps['view.toggleSidebar']);
 
   useEffect(() => {
@@ -153,24 +158,62 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           </button>
         )}
 
+        {/* Compile on Save Toggle */}
+        {onToggleCompileOnSave && (
+          <label
+            className={`toolbar-compile-on-save${compileOnSave ? ' is-active' : ''}`}
+            title={t('menu:toolbar.compileOnSaveTooltip', { shortcut: saveShortcut })}
+          >
+            <input
+              type="checkbox"
+              className="toolbar-compile-on-save-input"
+              checked={compileOnSave}
+              onChange={(event) => onToggleCompileOnSave(event.target.checked)}
+              aria-label={t('menu:toolbar.compileOnSaveAria', { shortcut: saveShortcut })}
+            />
+            <span className="toolbar-switch-track" aria-hidden="true">
+              <span className="toolbar-switch-thumb" />
+            </span>
+            <span className="toolbar-compile-on-save-label">
+              {t('menu:toolbar.compileOnSaveShortLabel')}
+            </span>
+            {saveShortcut && <kbd className="toolbar-mini-kbd">{saveShortcut}</kbd>}
+          </label>
+        )}
+
         {/* Compilation Status Indicator */}
         <div className="status-indicator">
           {compilationStatus === 'compiling' && (
-            <span className="status-badge status-compiling">
+            <span
+              className="status-badge status-compiling"
+              title={statusMessage || t('menu:toolbar.processingDocument')}
+            >
               <Loader2 className="animate-spin" size={13} />
-              {statusMessage || t('menu:toolbar.processingDocument')}
+              <span className="status-badge-text">
+                {statusMessage || t('menu:toolbar.processingDocument')}
+              </span>
             </span>
           )}
           {compilationStatus === 'success' && (
-            <span className="status-badge status-success">
+            <span
+              className="status-badge status-success"
+              title={statusMessage || t('menu:toolbar.ready')}
+            >
               <CheckCircle2 size={13} />
-              {statusMessage || t('menu:toolbar.ready')}
+              <span className="status-badge-text">
+                {statusMessage || t('menu:toolbar.ready')}
+              </span>
             </span>
           )}
           {compilationStatus === 'error' && (
-            <span className="status-badge status-error" title={statusMessage}>
+            <span
+              className="status-badge status-error"
+              title={statusMessage || t('menu:toolbar.compilationError')}
+            >
               <AlertCircle size={13} />
-              {t('menu:toolbar.compilationError')}
+              <span className="status-badge-text">
+                {t('menu:toolbar.compilationError')}
+              </span>
             </span>
           )}
         </div>

@@ -48,6 +48,9 @@
     "noSourceDescription": "Open or create a source document before compiling.",
     "missingResourcesTitle": "Compilation may need project resources",
     "missingResourcesDescription": "Review the missing resource and prepare it explicitly.",
+    "missingResourcesList": "Missing resources in the offline cache: {{files}}",
+    "missingResourcesListMore": "Missing resources in the offline cache: {{files}} (+{{more}} more)",
+    "missingResourcesDownloadSuggestion": "Click \"Download & Recompile\" to download all remaining LaTeX dependencies and compile in one pass.",
     "compilationErrorTitle": "Compilation Error",
     "unknownError": "Unknown compilation error"
   },
@@ -69,7 +72,9 @@
     "cacheProtectedOrMissing": "Some selected files are protected or no longer available."
   },
   "updates": {
-    "checkFailed": "Unable to check for updates."
+    "checkFailed": "Unable to check for updates.",
+    "installFailed": "Failed to download or install the update.",
+    "restartFailed": "Update installed, but ScienceBatch could not restart automatically. Please reopen the app."
   },
   "git": {
     "operationFailed": "Git operation failed.",

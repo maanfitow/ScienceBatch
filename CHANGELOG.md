@@ -4,6 +4,25 @@ All notable changes to ScienceBatch are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.1] - 2026-12-13
+
+### Added
+- **Signed in-app automatic updates (`tauri-plugin-updater` + `tauri-plugin-process`):**
+  - Integrated Ed25519 signature verification against GitHub Releases (`latest.json` generated in CI via `scripts/generate-updater-manifest.mjs`) and user-authorized download, progress bar, installation, and restart controls directly inside `UpdateModal`.
+  - Kept release updater artifact signing in `src-tauri/tauri.updater.conf.json` so local/PR builds work without signing keys while tagged releases sign `.exe` (NSIS), `.msi`, and `.AppImage` bundles.
+- **Separate compile shortcut and Compile-on-Save toggle:**
+  - Changed the default compile shortcut to `Ctrl+Enter` (`Cmd+Enter` on macOS) across the Toolbar, Monaco Editor, and menus, leaving `Ctrl+S` as save-only by default.
+  - Added a compact **On save (`Ctrl+S`)** switch directly next to the Compile button (and in Settings), defaulting to disabled.
+- **Guided ZIP import workflow:** Added a step-by-step `NewProjectModal` ZIP import view allowing users to confirm or rename the project folder and inspect the final extraction path.
+
+### Changed
+- **PDF default zoom:** Initial PDF preview renders now automatically fit the viewer width (`applyAutoFitZoom`) instead of defaulting to a fixed `100%`.
+- **Frontend polish & accessibility (`impeccable`):** Removed internal compilation job UUIDs from status pills, prevented toolbar pill wrapping/overflow down to `900px`, fixed active language button contrast on pastel themes, and flattened Welcome Screen card nesting.
+
+### Fixed
+- **Single-pass LaTeX dependency resolution & offline cache stability:** Fixed Tectonic `path.outside_project` host font probe handling, reused persistent keep-alive HTTP connections during dependency preparation, prevented infinite dependency refresh loops, and added a **Download & Recompile** recovery action in Diagnostics.
+- **Windows workspace tab deduplication & CLI worker shutdown:** Normalized Windows drive-letter casing in file paths (`Main.tex` vs `main.tex`) to prevent duplicate editor tabs, and eliminated a Tokio runtime-drop panic in `sciencebatch-cli` automation workers.
+
 ## [0.7.0] - 2026-12-13
 
 ### Added
@@ -52,6 +71,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Linux production build & native Tauri QA sign-off:** Validated `.deb` and `.AppImage` offline smoke tests, PDF preview zoom continuity, Writing Ribbon, Git push lock handling, and Project Resources progress/cancel/resume/cache pruning on Linux.
 - **Core desktop & automation foundation:** Local multi-file LaTeX (Tectonic) and Typst RAM VFS compilation, central workspace tabs, local Git staging/branches/commits/remotes/transfer, headless `sciencebatch-cli`, local stdio MCP server, and 8 versioned Agent Skills.
 
+[0.7.1]: https://github.com/maanfitow/ScienceBatch/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/maanfitow/ScienceBatch/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/maanfitow/ScienceBatch/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/maanfitow/ScienceBatch/releases/tag/v0.6.0

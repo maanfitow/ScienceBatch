@@ -182,7 +182,12 @@ export const ProjectResourcesContent: React.FC<ProjectResourcesContentProps> = (
     if (needsPreparation) {
       return hasInvalidFiles
         ? t('resources:dialog.status.repairNeeded', { count: summary?.invalidResources ?? 0 })
-        : t('resources:dialog.status.downloadNeeded', { count: summary?.missingResources ?? 0 });
+        : t(
+            (summary?.unresolvedCount ?? 0) > 0
+              ? 'resources:dialog.status.downloadNeededDynamic'
+              : 'resources:dialog.status.downloadNeeded',
+            { count: summary?.missingResources ?? 0 },
+          );
     }
     return t('resources:dialog.status.checking');
   })();
@@ -237,11 +242,12 @@ export const ProjectResourcesContent: React.FC<ProjectResourcesContentProps> = (
   };
 
   const handleDownloadAndRecompile = async () => {
-    const ok = await resources.prepare();
-    if (ok) {
-      onClose?.();
-      onRecompile?.();
+    if (canPrepare) {
+      const ok = await resources.prepare();
+      if (!ok) return;
     }
+    onClose?.();
+    onRecompile?.();
   };
 
   const handleJumpToLine = (line: number, file?: string | null) => {
@@ -672,10 +678,10 @@ export const ProjectResourcesContent: React.FC<ProjectResourcesContentProps> = (
                 )}
                 {!resources.activeJobId && (
                   <div className="project-resources-footer-actions">
-                    {!isTypst && onRecompile && canPrepare && resources.recoveryPaths.length > 0 && (
+                    {!isTypst && onRecompile && (canPrepare || resources.recoveryPaths.length > 0) && (
                       <button
                         type="button"
-                        className="project-resources-secondary"
+                        className={resources.recoveryPaths.length > 0 ? 'project-resources-primary' : 'project-resources-secondary'}
                         onClick={() => void handleDownloadAndRecompile()}
                       >
                         <RefreshCw size={14} aria-hidden="true" />
@@ -685,7 +691,7 @@ export const ProjectResourcesContent: React.FC<ProjectResourcesContentProps> = (
                     {(!embedded || !(isTypst || (ready && !resources.error))) && (
                       <button
                         type="button"
-                        className="project-resources-primary"
+                        className={!isTypst && onRecompile && resources.recoveryPaths.length > 0 ? 'project-resources-secondary' : 'project-resources-primary'}
                         onClick={onPrimary}
                         disabled={primaryDisabled}
                       >

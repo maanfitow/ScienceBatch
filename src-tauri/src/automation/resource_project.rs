@@ -265,6 +265,9 @@ struct PlanBuilder {
     traversed_sources: BTreeSet<String>,
     selectors: BTreeSet<ResourceSelector>,
     selected_paths: BTreeSet<String>,
+    class_options: BTreeSet<String>,
+    package_options: BTreeMap<String, Vec<String>>,
+    applied_package_deps: BTreeSet<String>,
     cache_root: Option<PathBuf>,
 }
 
@@ -272,6 +275,7 @@ struct PlanBuilder {
 struct Reference {
     command: String,
     expression: String,
+    options: Option<String>,
     line: usize,
 }
 
@@ -1262,7 +1266,29 @@ impl PlanBuilder {
                 line: Some(reference.line),
                 parent: parent.map(str::to_owned),
             };
-            if reference.command == "documentclass" || reference.command == "LoadClass" {
+            if reference.command == "PassOptionsToPackage" {
+                if let Some(opts) = &reference.options {
+                    let parsed_opts = split_list(opts);
+                    for package in split_list(&reference.expression) {
+                        if is_literal_id(&package) {
+                            let entry = self.package_options.entry(package).or_default();
+                            for opt in &parsed_opts {
+                                if !entry.contains(opt) {
+                                    entry.push(opt.clone());
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if reference.command == "documentclass" || reference.command == "LoadClass" {
+                let class_opts = reference
+                    .options
+                    .as_deref()
+                    .map(split_list)
+                    .unwrap_or_default();
+                for opt in &class_opts {
+                    self.class_options.insert(opt.clone());
+                }
                 for class in split_list(&reference.expression) {
                     self.select_detected_package(
                         snapshot,
@@ -1273,7 +1299,99 @@ impl PlanBuilder {
                         parent,
                     )?;
                 }
+                for opt in &class_opts {
+                    let clo = match opt.as_str() {
+                        "10pt" => Some("size10.clo"),
+                        "11pt" => Some("size11.clo"),
+                        "12pt" => Some("size12.clo"),
+                        _ => None,
+                    };
+                    if let Some(clo_file) = clo {
+                        self.add_catalog_files(
+                            snapshot,
+                            catalog,
+                            &[clo_file],
+                            evidence.clone(),
+                            parent,
+                        )?;
+                    }
+                }
+            } else if reference.command == "usetikzlibrary" {
+                for lib in split_list(&reference.expression) {
+                    if !is_literal_id(&lib) {
+                        self.add_unknown(
+                            &lib,
+                            &lib,
+                            "macro_valued_package_reference",
+                            evidence.clone(),
+                        );
+                    } else {
+                        let tikz_path = format!("tikzlibrary{lib}.code.tex");
+                        let pgf_path = format!("pgflibrary{lib}.code.tex");
+                        if catalog.resources.contains_key(&tikz_path) {
+                            self.add_bundle_path(
+                                snapshot,
+                                catalog,
+                                &tikz_path,
+                                true,
+                                evidence.clone(),
+                                Some("tikz"),
+                            )?;
+                        } else if catalog.resources.contains_key(&pgf_path) {
+                            self.add_bundle_path(
+                                snapshot,
+                                catalog,
+                                &pgf_path,
+                                true,
+                                evidence.clone(),
+                                Some("tikz"),
+                            )?;
+                        } else {
+                            self.add_unknown(
+                                &format!("tikzlibrary:{lib}"),
+                                &lib,
+                                "package_not_in_pinned_catalog",
+                                evidence.clone(),
+                            );
+                        }
+                    }
+                }
+            } else if reference.command == "usepgflibrary" {
+                for lib in split_list(&reference.expression) {
+                    if !is_literal_id(&lib) {
+                        self.add_unknown(
+                            &lib,
+                            &lib,
+                            "macro_valued_package_reference",
+                            evidence.clone(),
+                        );
+                    } else {
+                        let pgf_path = format!("pgflibrary{lib}.code.tex");
+                        if catalog.resources.contains_key(&pgf_path) {
+                            self.add_bundle_path(
+                                snapshot,
+                                catalog,
+                                &pgf_path,
+                                true,
+                                evidence.clone(),
+                                Some("pgf"),
+                            )?;
+                        } else {
+                            self.add_unknown(
+                                &format!("pgflibrary:{lib}"),
+                                &lib,
+                                "package_not_in_pinned_catalog",
+                                evidence.clone(),
+                            );
+                        }
+                    }
+                }
             } else if is_package_command(&reference.command) {
+                let inline_opts = reference
+                    .options
+                    .as_deref()
+                    .map(split_list)
+                    .unwrap_or_default();
                 for package in split_list(&reference.expression) {
                     if is_literal_id(&package) {
                         if path == snapshot.main_file
@@ -1287,6 +1405,24 @@ impl PlanBuilder {
                             catalog,
                             &package,
                             "package",
+                            evidence.clone(),
+                            parent,
+                        )?;
+                        let mut merged_opts = self
+                            .package_options
+                            .get(&package)
+                            .cloned()
+                            .unwrap_or_default();
+                        for opt in &inline_opts {
+                            if !merged_opts.contains(opt) {
+                                merged_opts.push(opt.clone());
+                            }
+                        }
+                        self.add_known_package_runtime_deps(
+                            snapshot,
+                            catalog,
+                            &package,
+                            &merged_opts,
                             evidence.clone(),
                             parent,
                         )?;
@@ -1359,6 +1495,269 @@ impl PlanBuilder {
                     parent: parent.map(str::to_owned),
                 },
             );
+        }
+        Ok(())
+    }
+
+    fn add_catalog_files(
+        &mut self,
+        snapshot: &ProjectSnapshot,
+        catalog: &Catalog,
+        paths: &[&str],
+        evidence: ResourceEvidence,
+        parent: Option<&str>,
+    ) -> Result<(), AutomationError> {
+        for path in paths {
+            if catalog.resources.contains_key(*path) {
+                self.add_bundle_path(snapshot, catalog, path, true, evidence.clone(), parent)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn add_known_package_runtime_deps(
+        &mut self,
+        snapshot: &ProjectSnapshot,
+        catalog: &Catalog,
+        package: &str,
+        options: &[String],
+        evidence: ResourceEvidence,
+        parent: Option<&str>,
+    ) -> Result<(), AutomationError> {
+        let mut sorted_opts = options.to_vec();
+        sorted_opts.sort();
+        sorted_opts.dedup();
+        let class_opts: Vec<String> = self.class_options.iter().cloned().collect();
+        let dedup_key = format!(
+            "{package}\0{}\0{}",
+            sorted_opts.join(","),
+            class_opts.join(",")
+        );
+        if !self.applied_package_deps.insert(dedup_key) {
+            return Ok(());
+        }
+        let dep_parent = parent.unwrap_or(package);
+        match package {
+            "xcolor" => {
+                self.add_catalog_files(
+                    snapshot,
+                    catalog,
+                    &["xetex.def", "color.cfg"],
+                    evidence.clone(),
+                    Some(dep_parent),
+                )?;
+                for opt in options {
+                    let lower = opt.to_ascii_lowercase();
+                    let def = match lower.as_str() {
+                        "dvipsnames" => Some("dvipsnam.def"),
+                        "svgnames" => Some("svgnam.def"),
+                        "x11names" => Some("x11nam.def"),
+                        _ => None,
+                    };
+                    if let Some(file) = def {
+                        self.add_catalog_files(
+                            snapshot,
+                            catalog,
+                            &[file],
+                            evidence.clone(),
+                            Some(dep_parent),
+                        )?;
+                    }
+                }
+            }
+            "tikz" | "pgf" => {
+                self.add_catalog_files(
+                    snapshot,
+                    catalog,
+                    &[
+                        "pgfsys-xetex.def",
+                        "pgfsys-dvipdfmx.def",
+                        "pgfsys-common-pdf.def",
+                        "pgfsys-common-pdf-via-dvi.def",
+                        "pgfsyssoftpath.code.tex",
+                        "pgfsysprotocol.code.tex",
+                        "pgfcore.sty",
+                        "pgfcomp-version-0-65.sty",
+                        "pgfcomp-version-1-18.sty",
+                    ],
+                    evidence,
+                    Some(dep_parent),
+                )?;
+            }
+            "fontspec" => {
+                self.add_catalog_files(
+                    snapshot,
+                    catalog,
+                    &[
+                        "fontspec-xetex.sty",
+                        "fontspec.cfg",
+                        "tuenc.def",
+                        "l3keys2e.sty",
+                        "xparse.sty",
+                    ],
+                    evidence,
+                    Some(dep_parent),
+                )?;
+            }
+            "algorithm" => {
+                self.add_catalog_files(
+                    snapshot,
+                    catalog,
+                    &["float.sty", "ifthen.sty"],
+                    evidence,
+                    Some(dep_parent),
+                )?;
+            }
+            "algpseudocode" => {
+                self.add_catalog_files(
+                    snapshot,
+                    catalog,
+                    &["algorithmicx.sty"],
+                    evidence,
+                    Some(dep_parent),
+                )?;
+            }
+            "subcaption" => {
+                self.add_catalog_files(
+                    snapshot,
+                    catalog,
+                    &["caption.sty", "caption3.sty"],
+                    evidence,
+                    Some(dep_parent),
+                )?;
+            }
+            "babel" => {
+                self.add_catalog_files(
+                    snapshot,
+                    catalog,
+                    &["xebabel.def"],
+                    evidence.clone(),
+                    Some(dep_parent),
+                )?;
+                let lang_opts: Vec<String> = options
+                    .iter()
+                    .chain(self.class_options.iter())
+                    .cloned()
+                    .collect();
+                for opt in &lang_opts {
+                    let lang = opt.trim().to_ascii_lowercase();
+                    if is_literal_id(&lang) {
+                        let ldf = format!("{lang}.ldf");
+                        self.add_catalog_files(
+                            snapshot,
+                            catalog,
+                            &[ldf.as_str()],
+                            evidence.clone(),
+                            Some(dep_parent),
+                        )?;
+                    }
+                }
+            }
+            "biblatex" => {
+                self.add_catalog_files(
+                    snapshot,
+                    catalog,
+                    &[
+                        "biblatex.def",
+                        "blx-dm.def",
+                        "blx-compat.def",
+                        "blx-bibtex.def",
+                        "biblatex.bst",
+                        "standard.bbx",
+                        "english.lbx",
+                        "american.lbx",
+                    ],
+                    evidence.clone(),
+                    Some(dep_parent),
+                )?;
+                for opt in options {
+                    if let Some((key, value)) = opt.split_once('=') {
+                        let key = key.trim().to_ascii_lowercase();
+                        let value = value.trim();
+                        if is_literal_id(value) {
+                            match key.as_str() {
+                                "style" => {
+                                    let bbx = format!("{value}.bbx");
+                                    let cbx = format!("{value}.cbx");
+                                    self.add_catalog_files(
+                                        snapshot,
+                                        catalog,
+                                        &[bbx.as_str(), cbx.as_str()],
+                                        evidence.clone(),
+                                        Some(dep_parent),
+                                    )?;
+                                }
+                                "bibstyle" => {
+                                    let bbx = format!("{value}.bbx");
+                                    self.add_catalog_files(
+                                        snapshot,
+                                        catalog,
+                                        &[bbx.as_str()],
+                                        evidence.clone(),
+                                        Some(dep_parent),
+                                    )?;
+                                }
+                                "citestyle" => {
+                                    let cbx = format!("{value}.cbx");
+                                    self.add_catalog_files(
+                                        snapshot,
+                                        catalog,
+                                        &[cbx.as_str()],
+                                        evidence.clone(),
+                                        Some(dep_parent),
+                                    )?;
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
+                }
+                let lang_opts: Vec<String> = options
+                    .iter()
+                    .chain(self.class_options.iter())
+                    .cloned()
+                    .collect();
+                for opt in &lang_opts {
+                    let lang = opt.trim().to_ascii_lowercase();
+                    if is_literal_id(&lang) {
+                        let lbx = format!("{lang}.lbx");
+                        self.add_catalog_files(
+                            snapshot,
+                            catalog,
+                            &[lbx.as_str()],
+                            evidence.clone(),
+                            Some(dep_parent),
+                        )?;
+                    }
+                }
+            }
+            "zi4" | "inconsolata" => {
+                self.add_catalog_files(
+                    snapshot,
+                    catalog,
+                    &[
+                        "t1zi4.fd",
+                        "ot1zi4.fd",
+                        "ly1zi4.fd",
+                        "Inconsolatazi4-Regular.otf",
+                        "Inconsolatazi4-Bold.otf",
+                    ],
+                    evidence,
+                    Some(dep_parent),
+                )?;
+            }
+            "fontenc" => {
+                if options.iter().any(|opt| opt.eq_ignore_ascii_case("t1")) {
+                    self.add_catalog_files(
+                        snapshot,
+                        catalog,
+                        &["t1enc.def", "t1cmr.fd"],
+                        evidence,
+                        Some(dep_parent),
+                    )?;
+                }
+            }
+            _ => {}
         }
         Ok(())
     }
@@ -1620,6 +2019,19 @@ impl PlanBuilder {
                         evidence.clone(),
                         Some(path),
                     )?;
+                    let merged_opts = self
+                        .package_options
+                        .get(&package)
+                        .cloned()
+                        .unwrap_or_default();
+                    self.add_known_package_runtime_deps(
+                        snapshot,
+                        catalog,
+                        &package,
+                        &merged_opts,
+                        evidence.clone(),
+                        Some(path),
+                    )?;
                 }
             } else if reference.command == "bibliographystyle" {
                 for style in split_list(&reference.expression) {
@@ -1674,6 +2086,60 @@ impl PlanBuilder {
                 "fontenc",
                 "package",
                 true,
+                evidence.clone(),
+                Some("preprocessor"),
+            )?;
+            self.add_catalog_files(
+                snapshot,
+                catalog,
+                &[
+                    "t1enc.def",
+                    "t1ptm.fd",
+                    "ot1ptm.fd",
+                    "ts1ptm.fd",
+                    "t1phv.fd",
+                    "t1pcr.fd",
+                    "8r.enc",
+                    "ptmr8t.tfm",
+                    "ptmb8t.tfm",
+                    "ptmri8t.tfm",
+                    "ptmbi8t.tfm",
+                    "ptmr8r.tfm",
+                    "ptmb8r.tfm",
+                    "ptmri8r.tfm",
+                    "ptmbi8r.tfm",
+                    "ptmr8t.vf",
+                    "ptmb8t.vf",
+                    "ptmri8t.vf",
+                    "ptmbi8t.vf",
+                    "ptmrc8t.tfm",
+                    "ptmrc8t.vf",
+                    "ptmrc8r.tfm",
+                    "utmr8a.pfb",
+                    "utmb8a.pfb",
+                    "utmri8a.pfb",
+                    "utmbi8a.pfb",
+                    "ptmr8c.tfm",
+                    "ptmr8c.vf",
+                    "pcrr8t.tfm",
+                    "pcrr8t.vf",
+                    "pcrr8r.tfm",
+                    "ucrr8a.pfb",
+                    "cmr9.tfm",
+                    "cmmi9.tfm",
+                    "cmsy9.tfm",
+                    "cmex9.tfm",
+                    "cmr7.pfb",
+                    "cmr9.pfb",
+                    "cmr10.pfb",
+                    "cmmi6.pfb",
+                    "cmmi7.pfb",
+                    "cmmi9.pfb",
+                    "cmsy5.pfb",
+                    "cmsy7.pfb",
+                    "cmsy9.pfb",
+                    "null.tex",
+                ],
                 evidence,
                 Some("preprocessor"),
             )?;
@@ -3014,11 +3480,14 @@ fn scan_references(source: &str) -> Result<Vec<Reference>, AutomationError> {
         "LoadClass",
         "usepackage",
         "RequirePackage",
+        "usetikzlibrary",
+        "usepgflibrary",
         "input",
         "include",
         "subfile",
         "includeonly",
         "InputIfFileExists",
+        "makerubric",
         "bibliography",
         "addbibresource",
         "bibliographystyle",
@@ -3032,8 +3501,50 @@ fn scan_references(source: &str) -> Result<Vec<Reference>, AutomationError> {
         "setsansfont",
         "setmonofont",
     ];
+    let pass_options_regex = regex::Regex::new(
+        r"\\PassOptionsToPackage\s*\{(?P<opt>[^{}]*)\}\s*\{(?P<arg>[^{}]*)\}",
+    )
+    .expect("static PassOptionsToPackage scanner pattern");
+    for captures in pass_options_regex.captures_iter(&clean) {
+        let Some(full) = captures.get(0) else {
+            continue;
+        };
+        let options = captures
+            .name("opt")
+            .map(|m| m.as_str().trim().to_owned())
+            .filter(|s| !s.is_empty());
+        let expression = captures
+            .name("arg")
+            .map(|m| m.as_str().trim().to_owned())
+            .unwrap_or_default();
+        if expression.len() > MAX_RESOURCE_TEXT_BYTES
+            || options
+                .as_ref()
+                .is_some_and(|opt| opt.len() > MAX_RESOURCE_TEXT_BYTES)
+        {
+            return Err(limit_exceeded(
+                "A resource reference exceeds the 4,096-byte expression limit.",
+            ));
+        }
+        let line = clean[..full.start()]
+            .bytes()
+            .filter(|byte| *byte == b'\n')
+            .count()
+            + 1;
+        refs.push(Reference {
+            command: "PassOptionsToPackage".to_owned(),
+            expression,
+            options,
+            line,
+        });
+        if refs.len() > MAX_PLAN_ROWS {
+            return Err(limit_exceeded(
+                "Source contains too many resource references.",
+            ));
+        }
+    }
     let pattern = format!(
-        r"\\(?P<cmd>{})\*?(?:\s*\[[^\]]*\])?\s*\{{(?P<arg>[^{{}}]*)\}}",
+        r"\\(?P<cmd>{})\*?(?:\s*\[(?P<opt>[^\]]*)\])?\s*\{{(?P<arg>[^{{}}]*)\}}",
         commands.join("|")
     );
     let regex = regex::Regex::new(&pattern).expect("static resource scanner pattern");
@@ -3051,7 +3562,15 @@ fn scan_references(source: &str) -> Result<Vec<Reference>, AutomationError> {
             .name("arg")
             .map(|m| m.as_str().trim().to_owned())
             .unwrap_or_default();
-        if expression.len() > MAX_RESOURCE_TEXT_BYTES {
+        let options = captures
+            .name("opt")
+            .map(|m| m.as_str().trim().to_owned())
+            .filter(|s| !s.is_empty());
+        if expression.len() > MAX_RESOURCE_TEXT_BYTES
+            || options
+                .as_ref()
+                .is_some_and(|opt| opt.len() > MAX_RESOURCE_TEXT_BYTES)
+        {
             return Err(limit_exceeded(
                 "A resource reference exceeds the 4,096-byte expression limit.",
             ));
@@ -3067,6 +3586,7 @@ fn scan_references(source: &str) -> Result<Vec<Reference>, AutomationError> {
         refs.push(Reference {
             command,
             expression,
+            options,
             line,
         });
         if refs.len() > MAX_PLAN_ROWS {
@@ -3110,6 +3630,7 @@ fn scan_references(source: &str) -> Result<Vec<Reference>, AutomationError> {
         refs.push(Reference {
             command,
             expression,
+            options: None,
             line,
         });
         if refs.len() > MAX_PLAN_ROWS {
@@ -3151,6 +3672,7 @@ fn scan_typst_imports(source: &str) -> Vec<Reference> {
             Some(Reference {
                 command,
                 expression,
+                options: None,
                 line: clean[..full.start()]
                     .bytes()
                     .filter(|byte| *byte == b'\n')
@@ -3359,7 +3881,7 @@ fn is_preprocessed_font_package(source: &str, package: &str) -> bool {
 fn is_file_command(command: &str) -> bool {
     matches!(
         command,
-        "input" | "include" | "subfile" | "includeonly" | "InputIfFileExists"
+        "input" | "include" | "subfile" | "includeonly" | "InputIfFileExists" | "makerubric"
     )
 }
 fn is_user_asset_command(command: &str) -> bool {
@@ -4059,5 +4581,59 @@ mod tests {
             resolved_plan(&project, &Value::Null).unwrap_err().code,
             "path.symlink_rejected"
         );
+    }
+
+    #[test]
+    fn static_analysis_detects_tikz_libs_options_passoptions_makerubric_and_ieeetran_t1_fonts() {
+        let project = snapshot(
+            concat!(
+                "\\documentclass[11pt,english]{curve}\n",
+                "\\PassOptionsToPackage{style=ieee}{biblatex}\n",
+                "\\usepackage[dvipsnames]{xcolor}\n",
+                "\\usepackage{tikz}\n",
+                "\\usetikzlibrary{positioning,arrows.meta}\n",
+                "\\usepackage{biblatex}\n",
+                "\\usepackage{babel}\n",
+                "\\usepackage{algorithm}\n",
+                "\\usepackage{algpseudocode}\n",
+                "\\begin{document}\n",
+                "\\makerubric{education}\n",
+                "\\end{document}\n",
+            ),
+            &[("education.tex", "\\usepackage{subcaption}\n")],
+        );
+        let plan = resolved_plan(&project, &Value::Null).unwrap();
+        let paths = plan
+            .requirements
+            .iter()
+            .filter_map(|row| row.path.as_deref())
+            .collect::<BTreeSet<_>>();
+        assert!(paths.contains("size11.clo"));
+        assert!(paths.contains("dvipsnam.def"));
+        assert!(paths.contains("pgfsys-xetex.def"));
+        assert!(paths.contains("tikzlibrarypositioning.code.tex"));
+        assert!(paths.contains("pgflibraryarrows.meta.code.tex"));
+        assert!(paths.contains("ieee.bbx"));
+        assert!(paths.contains("ieee.cbx"));
+        assert!(paths.contains("english.ldf"));
+        assert!(paths.contains("float.sty"));
+        assert!(paths.contains("algorithmicx.sty"));
+        assert!(paths.contains("education.tex"));
+        assert!(paths.contains("subcaption.sty"));
+        assert!(paths.contains("caption.sty"));
+
+        let ieee_project = snapshot(
+            "\\documentclass[conference]{IEEEtran}\n\\begin{document}Hi\\end{document}\n",
+            &[("IEEEtran.cls", "\\NeedsTeXFormat{LaTeX2e}\n")],
+        );
+        let ieee_plan = resolved_plan(&ieee_project, &Value::Null).unwrap();
+        let ieee_paths = ieee_plan
+            .requirements
+            .iter()
+            .filter_map(|row| row.path.as_deref())
+            .collect::<BTreeSet<_>>();
+        assert!(ieee_paths.contains("t1ptm.fd"));
+        assert!(ieee_paths.contains("ptmr8t.tfm"));
+        assert!(ieee_paths.contains("utmr8a.pfb"));
     }
 }

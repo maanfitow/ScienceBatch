@@ -277,6 +277,15 @@ impl ItarBundle {
         })
     }
 
+    /// Resolve redirects on the bundle URL up front so cached range reads avoid repeated hops.
+    pub fn resolve_url(&mut self) {
+        let mut backend = DefaultBackend::default();
+        if let Ok(resolved) = backend.resolve_url(&self.url) {
+            self.url = resolved;
+            self.reader = None;
+        }
+    }
+
     fn connect_reader(&mut self) {
         let geturl_backend = DefaultBackend::default();
         // Connect reader if it is not already connected

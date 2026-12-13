@@ -88,7 +88,7 @@
 .writing-symbol-results { flex: 1 1 auto; min-height: 0; min-width: 0; overflow: auto; overscroll-behavior: contain; padding: 0 8px 8px; scrollbar-gutter: stable; }
 .writing-symbol-option { display: grid; grid-template-columns: 34px minmax(40px, 1fr) auto 16px; align-items: center; width: 100%; min-height: 39px; gap: 8px; padding: 4px 8px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--text-secondary); text-align: left; cursor: pointer; }
 .writing-symbol-option:hover:not(.is-selected) { background: var(--bg-tertiary); color: var(--text-primary); }
-.writing-symbol-option.is-selected, .writing-symbol-option[aria-selected="true"] { border-color: var(--accent-primary); background: var(--accent-glow); color: var(--text-primary); box-shadow: inset 3px 0 var(--accent-primary); }
+.writing-symbol-option.is-selected, .writing-symbol-option[aria-selected="true"] { border-color: var(--accent-primary); background: var(--accent-glow); color: var(--text-primary); }
 .writing-symbol-option.is-selected code { color: var(--text-primary); }
 .writing-symbol-check { color: var(--accent-primary); }
 .writing-symbol-glyph { color: var(--text-primary); font-family: 'Cambria Math', 'STIX Two Math', serif; font-size: 19px; text-align: center; }

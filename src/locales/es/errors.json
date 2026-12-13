@@ -48,6 +48,9 @@
     "noSourceDescription": "Abre o crea un documento fuente antes de compilar.",
     "missingResourcesTitle": "La compilación puede necesitar recursos del proyecto",
     "missingResourcesDescription": "Revisa el recurso faltante y prepáralo explícitamente.",
+    "missingResourcesList": "Faltan recursos en la caché sin conexión: {{files}}",
+    "missingResourcesListMore": "Faltan recursos en la caché sin conexión: {{files}} (+{{more}} más)",
+    "missingResourcesDownloadSuggestion": "Haz clic en «Descargar y recompilar» para descargar todas las dependencias LaTeX faltantes y compilar en una sola pasada.",
     "compilationErrorTitle": "Error de compilación",
     "unknownError": "Error de compilación desconocido"
   },
@@ -69,7 +72,9 @@
     "cacheProtectedOrMissing": "Algunos archivos seleccionados están protegidos o ya no están disponibles."
   },
   "updates": {
-    "checkFailed": "No se pudieron comprobar las actualizaciones."
+    "checkFailed": "No se pudieron comprobar las actualizaciones.",
+    "installFailed": "No se pudo descargar o instalar la actualización.",
+    "restartFailed": "La actualización se instaló, pero ScienceBatch no pudo reiniciarse automáticamente. Por favor, vuelve a abrir la aplicación."
   },
   "git": {
     "operationFailed": "La operación de Git falló.",

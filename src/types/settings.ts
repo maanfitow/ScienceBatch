@@ -93,6 +93,7 @@ export interface EditorSettings extends EditorPreferences {
   cursorSmoothCaretAnimation: EditorSmoothCaretMode;
   bracketPairColorization: boolean;
   smoothScrolling: boolean;
+  compileOnSave: boolean;
 }
 
 export interface PreviewSettings {
@@ -146,6 +147,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
     cursorSmoothCaretAnimation: 'off',
     bracketPairColorization: true,
     smoothScrolling: true,
+    compileOnSave: false,
   },
   preview: {
     defaultZoomPercent: DEFAULT_PREVIEW_ZOOM_PERCENT,
@@ -241,6 +243,12 @@ export function normalizeAppSettings(raw: unknown): AppSettings {
       }
     }
   }
+  if (typeof rawKeymaps['file.save'] !== 'string' && typeof rawKeymaps['file.saveAndCompile'] === 'string') {
+    const migratedSave = normalizeKeymapBinding(rawKeymaps['file.saveAndCompile']);
+    if (migratedSave && migratedSave !== normalizedKeymaps['file.compile']) {
+      normalizedKeymaps['file.save'] = migratedSave;
+    }
+  }
 
   return {
     schemaVersion: APP_SETTINGS_SCHEMA_VERSION,
@@ -312,6 +320,10 @@ export function normalizeAppSettings(raw: unknown): AppSettings {
         typeof rawEditor.smoothScrolling === 'boolean'
           ? rawEditor.smoothScrolling
           : DEFAULT_APP_SETTINGS.editor.smoothScrolling,
+      compileOnSave:
+        typeof rawEditor.compileOnSave === 'boolean'
+          ? rawEditor.compileOnSave
+          : DEFAULT_APP_SETTINGS.editor.compileOnSave,
     },
     preview: {
       defaultZoomPercent:
@@ -423,6 +435,7 @@ export function migrateLegacyLocalStorageSettings(): AppSettings {
       cursorSmoothCaretAnimation: DEFAULT_APP_SETTINGS.editor.cursorSmoothCaretAnimation,
       bracketPairColorization: DEFAULT_APP_SETTINGS.editor.bracketPairColorization,
       smoothScrolling: DEFAULT_APP_SETTINGS.editor.smoothScrolling,
+      compileOnSave: DEFAULT_APP_SETTINGS.editor.compileOnSave,
     },
     preview: {
       defaultZoomPercent: DEFAULT_PREVIEW_ZOOM_PERCENT,

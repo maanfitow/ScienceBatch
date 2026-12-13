@@ -52,4 +52,5 @@ export interface WorkspaceCompileRequest {
   workspaceIdentity?: Record<string, unknown>;
   templateAssets?: 'starter-latex' | 'starter-typst' | null;
   timeoutSeconds?: number;
+  allowResourceDownload?: boolean;
 }

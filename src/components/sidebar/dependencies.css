@@ -176,6 +176,29 @@
   cursor: not-allowed;
 }
 
+.dependency-secondary-btn {
+  display: inline-flex;
+  width: 100%;
+  min-height: 30px;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 0 12px;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  color: var(--text-primary);
+  background: var(--bg-tertiary, var(--bg-primary));
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.dependency-secondary-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: var(--control-border, var(--border-color));
+}
+
 .dependency-action-links {
   display: flex;
   justify-content: flex-end;

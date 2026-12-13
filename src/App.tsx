@@ -234,13 +234,15 @@ export const App: React.FC = () => {
       unlisten?.();
     };
   }, [projectResources.cancelJob]);
-  const compileLiveWorkspace = useCallback(async (providedSnapshot?: ProjectResourceSnapshot) => {
+  const downloadAndCompileRef = React.useRef<() => Promise<void>>(async () => {});
+  const compileLiveWorkspace = useCallback(async (providedSnapshot?: ProjectResourceSnapshot, options?: { allowResourceDownload?: boolean }) => {
     const current = projectRef.current;
     const snapshot = providedSnapshot ?? captureProjectSnapshot(current);
     if (!Object.keys(snapshot.overlays).length) {
       toast.error(t('errors:compiler.noSourceTitle'), { description: t('errors:compiler.noSourceDescription') });
       return;
     }
+    const allowDownload = Boolean(options?.allowResourceDownload);
     const jobId = `desktop-${globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(16).slice(2)}`}`;
     const result = await compilerRef.current.compileWorkspace({
       jobId,
@@ -251,23 +253,59 @@ export const App: React.FC = () => {
       allowedRoots: snapshot.allowedRoots,
       workspaceIdentity: snapshot.workspaceIdentity,
       templateAssets: snapshot.templateAssets,
-      timeoutSeconds: 120,
+      timeoutSeconds: allowDownload ? 300 : 120,
+      ...(allowDownload ? { allowResourceDownload: true } : {}),
     }, () => isWorkspaceSnapshotCurrent(snapshot.fingerprint));
-    if (!result || result.success || !isWorkspaceSnapshotCurrent(snapshot.fingerprint)) return;
+    if (!result || !isWorkspaceSnapshotCurrent(snapshot.fingerprint)) return;
+    if (result.success) {
+      if (allowDownload) {
+        projectResources.markCacheUpdated();
+      } else {
+        projectResources.clearRecovery();
+      }
+      return;
+    }
+    if (result.error?.code === 'worker.busy') {
+      toast.info(result.error.message);
+      return;
+    }
     const details = result.error?.details;
     if (details && typeof details === 'object') {
       const indexedMisses = (details as Record<string, unknown>).missingResources;
       if (Array.isArray(indexedMisses)) projectResources.offerRecoveryPaths(indexedMisses, snapshot.fingerprint);
     }
-    const possibleMissingResource = Boolean(result.error?.code.startsWith('resources.'))
+    const isOfflineMissingResource = result.error?.code === 'cache.unavailable_offline';
+    const possibleMissingResource = isOfflineMissingResource
+      || Boolean(result.error?.code.startsWith('resources.'))
       || result.errors.some(item => /resource|file not found|not found|missing/i.test(item.message));
     if (possibleMissingResource) {
       toast.error(t('errors:compiler.missingResourcesTitle'), {
         description: result.error?.message ?? result.errors[0]?.message ?? t('errors:compiler.missingResourcesDescription'),
-        action: { label: t('editor:resources.openDialogAction'), onClick: projectResources.open },
+        action: snapshot.engine === 'latex'
+          ? { label: t('editor:resources.downloadAndCompileAction'), onClick: () => { void downloadAndCompileRef.current(); } }
+          : { label: t('editor:resources.openDialogAction'), onClick: projectResources.open },
       });
     }
-  }, [isWorkspaceSnapshotCurrent, projectResources.offerRecoveryPaths, projectResources.open, t]);
+  }, [isWorkspaceSnapshotCurrent, projectResources.analyze, projectResources.clearRecovery, projectResources.offerRecoveryPaths, projectResources.open, t]);
+  const handleDownloadAndCompile = useCallback(async () => {
+    const current = projectRef.current;
+    if (current.engine === 'latex' && projectResources.isPlanFresh) {
+      if (projectResources.activeJobId) {
+        projectResources.open();
+        return;
+      }
+      const summary = projectResources.plan?.summary;
+      const needsPrepare = Boolean(
+        summary && (summary.missingResources > 0 || summary.invalidResources > 0 || projectResources.plan?.bundleMetadataState === 'missing'),
+      );
+      if (needsPrepare) {
+        const ok = await projectResources.prepare();
+        if (!ok) return;
+      }
+    }
+    await compileLiveWorkspace(undefined, { allowResourceDownload: true });
+  }, [compileLiveWorkspace, projectResources.activeJobId, projectResources.isPlanFresh, projectResources.open, projectResources.plan, projectResources.prepare]);
+  downloadAndCompileRef.current = handleDownloadAndCompile;
   compileWorkspaceDelegateRef.current = () => compileLiveWorkspace();
   const automationEditorBridgeRef = React.useRef<AutomationEditorBridge | null>(null);
   const handleAutomationEditorBridgeChange = useCallback((bridge: AutomationEditorBridge | null) => {
@@ -699,17 +737,41 @@ export const App: React.FC = () => {
     }
   };
 
+  const handleCompileCurrent = useCallback(() => {
+    void compileLiveWorkspace();
+  }, [compileLiveWorkspace]);
+
+  const handleSaveCurrent = useCallback(() => {
+    void project.saveFile({ compileAfterSave: settings.editor.compileOnSave });
+  }, [project.saveFile, settings.editor.compileOnSave]);
+
+  const handleToggleCompileOnSave = useCallback((enabled: boolean) => {
+    updateEditor({ compileOnSave: enabled });
+  }, [updateEditor]);
+
   // Hotkeys
-  const saveAndCompileHotkey = toHotkeySpec(settings.keymaps['file.saveAndCompile']);
+  const compileHotkey = toHotkeySpec(settings.keymaps['file.compile']);
   useHotkeys(
-    saveAndCompileHotkey,
+    compileHotkey,
     (e) => {
-      if (isRecordingKeymap() || e.repeat) return;
+      if (isRecordingKeymap() || isTargetInMonaco(e.target) || e.repeat) return;
       e.preventDefault();
-      if (viewMode === 'editor') project.saveFile();
+      if (viewMode === 'editor') handleCompileCurrent();
     },
-    { enabled: hasHotkeySpec(saveAndCompileHotkey), enableOnFormTags: true, enableOnContentEditable: true },
-    [project.saveFile, viewMode],
+    { enabled: hasHotkeySpec(compileHotkey), enableOnFormTags: true, enableOnContentEditable: true },
+    [handleCompileCurrent, viewMode],
+  );
+
+  const saveHotkey = toHotkeySpec(settings.keymaps['file.save']);
+  useHotkeys(
+    saveHotkey,
+    (e) => {
+      if (isRecordingKeymap() || isTargetInMonaco(e.target) || e.repeat) return;
+      e.preventDefault();
+      if (viewMode === 'editor') handleSaveCurrent();
+    },
+    { enabled: hasHotkeySpec(saveHotkey), enableOnFormTags: true, enableOnContentEditable: true },
+    [handleSaveCurrent, viewMode],
   );
 
   const closeTabHotkey = toHotkeySpec(settings.keymaps['file.closeTab']);
@@ -804,6 +866,12 @@ export const App: React.FC = () => {
 
   // Listen to IDE commands dispatched from inside Monaco Editor
   useEffect(() => {
+    const handleCompileDocument = () => {
+      if (viewMode === 'editor') handleCompileCurrent();
+    };
+    const handleSaveDocument = () => {
+      if (viewMode === 'editor') handleSaveCurrent();
+    };
     const handleToggleSidebar = () => {
       if (viewMode === 'editor') sidebar.toggleSidebar();
     };
@@ -826,6 +894,8 @@ export const App: React.FC = () => {
       openSettingsModal('general');
     };
 
+    window.addEventListener('sciencebatch:compile-document', handleCompileDocument);
+    window.addEventListener('sciencebatch:save-document', handleSaveDocument);
     window.addEventListener('sciencebatch:toggle-sidebar', handleToggleSidebar);
     window.addEventListener('sciencebatch:open-search', handleOpenSearch);
     window.addEventListener('sciencebatch:open-files', handleOpenFiles);
@@ -835,6 +905,8 @@ export const App: React.FC = () => {
     window.addEventListener('sciencebatch:open-settings', handleOpenSettings);
 
     return () => {
+      window.removeEventListener('sciencebatch:compile-document', handleCompileDocument);
+      window.removeEventListener('sciencebatch:save-document', handleSaveDocument);
       window.removeEventListener('sciencebatch:toggle-sidebar', handleToggleSidebar);
       window.removeEventListener('sciencebatch:open-search', handleOpenSearch);
       window.removeEventListener('sciencebatch:open-files', handleOpenFiles);
@@ -845,6 +917,8 @@ export const App: React.FC = () => {
     };
   }, [
     viewMode,
+    handleCompileCurrent,
+    handleSaveCurrent,
     sidebar.toggleSidebar,
     sidebar.toggleTool,
     project.closeTabs,
@@ -865,17 +939,22 @@ export const App: React.FC = () => {
     [],
   );
 
+  const openImportZipModal = useCallback(() => {
+    if (cloneInProgressRef.current) return;
+    setNewProjectModalInitialTab('import');
+    setIsNewProjectModalOpen(true);
+  }, []);
+
   const importZipHotkey = toHotkeySpec(settings.keymaps['file.importZip']);
   useHotkeys(
     importZipHotkey,
     (e) => {
       if (isRecordingKeymap() || isNonMonacoFormTag(e.target) || e.repeat) return;
       e.preventDefault();
-      if (cloneInProgressRef.current) return;
-      void project.importZip();
+      openImportZipModal();
     },
     { enabled: hasHotkeySpec(importZipHotkey), enableOnFormTags: true, enableOnContentEditable: true },
-    [project.importZip],
+    [openImportZipModal],
   );
 
   const openFolderHotkey = toHotkeySpec(settings.keymaps['file.openFolder']);
@@ -1035,8 +1114,6 @@ export const App: React.FC = () => {
     dispatchJump();
   }, []);
 
-  const handleCompileCurrent = () => { void compileLiveWorkspace(); };
-
   const handleExportDocx = useCallback(() => {
     void exportService.exportDocx({
       projectRoot: project.projectRoot,
@@ -1083,11 +1160,12 @@ export const App: React.FC = () => {
           setIsNewProjectModalOpen(true);
         }}
         onOpenFolder={() => { void openProjectFolder(); }}
-        onImportZip={() => { if (!cloneInProgressRef.current) void project.importZip(); }}
+        onImportZip={openImportZipModal}
         onCloneRepository={() => {
           if (!cloneInProgressRef.current) setIsCloneRepositoryModalOpen(true);
         }}
-        onSaveFile={project.saveFile}
+        onSaveFile={handleSaveCurrent}
+        compileOnSave={settings.editor.compileOnSave}
         onImportFiles={() => { void project.importFiles(); }}
         onExportPdf={() => exportService.downloadPdf(compiler.pdfBytes, project.projectName, project.projectRoot)}
         onExportZip={() => exportService.exportZip(project.projectRoot, project.projectName, project.sourceCode, project.engine)}
@@ -1158,6 +1236,8 @@ export const App: React.FC = () => {
           sidebarOpen={sidebar.state.isOpen}
           onToggleSidebar={sidebar.toggleSidebar}
           hasOpenProject={project.projectRoot !== null}
+          compileOnSave={settings.editor.compileOnSave}
+          onToggleCompileOnSave={handleToggleCompileOnSave}
           keymaps={settings.keymaps}
           pandoc={pandoc}
           onExportDocx={handleExportDocx}
@@ -1183,7 +1263,7 @@ export const App: React.FC = () => {
           }}
         onOpenFolder={() => { void openProjectFolder(); }}
         onCloneRepository={() => setIsCloneRepositoryModalOpen(true)}
-        onImportZip={() => { if (!cloneInProgressRef.current) void project.importZip(); }}
+        onImportZip={openImportZipModal}
         onQuickScratchpad={(engine) => { if (!cloneInProgressRef.current) project.quickScratchpad(engine); }}
           recentProjects={recentProjects}
           onOpenRecentProject={(path) => openProjectFolder(path)}
@@ -1231,6 +1311,7 @@ export const App: React.FC = () => {
                     hasUnsavedChanges={project.tabs.some(tabIsDirty)}
                     onOpenCloneRepository={() => { if (!cloneInProgressRef.current) setIsCloneRepositoryModalOpen(true); }}
                     resources={projectResources}
+                    onDownloadAndCompile={() => { void handleDownloadAndCompile(); }}
                     onSetMainFile={project.setMainFile}
                     onCreateFile={project.createFile}
                     onCreateFolder={project.createFolder}
@@ -1323,6 +1404,7 @@ export const App: React.FC = () => {
                 sourceMap={compiler.sourceMap}
                 zoom={compiler.zoom}
                 onZoomChange={compiler.setZoom}
+                onAutoFitZoom={compiler.applyAutoFitZoom}
                 onZoomIn={compiler.handleZoomIn}
                 onZoomOut={compiler.handleZoomOut}
                 onZoomReset={compiler.handleZoomReset}
@@ -1334,8 +1416,11 @@ export const App: React.FC = () => {
                 activeTab={compiler.activeTab}
                 onTabChange={compiler.setActiveTab}
                 onRetryCompile={handleCompileCurrent}
+                onDownloadAndCompile={() => { void handleDownloadAndCompile(); }}
+                hasMissingResources={projectResources.recoveryPaths.length > 0}
                 onSelectLine={handleSelectLine}
                 engine={project.engine}
+                keymaps={settings.keymaps}
               />
             </Panel>
           </PanelGroup>
@@ -1366,7 +1451,13 @@ export const App: React.FC = () => {
         isChecking={updateNotifier.isChecking}
         updateResult={updateNotifier.updateResult}
         checkError={updateNotifier.checkError}
+        canAutoInstall={updateNotifier.canAutoInstall}
+        installPhase={updateNotifier.installPhase}
+        downloadProgress={updateNotifier.downloadProgress}
+        installError={updateNotifier.installError}
         onCheckAgain={() => { void updateNotifier.checkForUpdates({ silent: false }); }}
+        onInstallUpdate={() => { void updateNotifier.installUpdate(); }}
+        onRestartApp={() => { void updateNotifier.restartApp(); }}
         onClose={updateNotifier.closeModal}
       />
 
@@ -1378,7 +1469,7 @@ export const App: React.FC = () => {
         pandoc={pandoc}
         projectName={projectResources.activeWorkspaceLabel?.projectName ?? project.projectName}
         engine={project.engine}
-        onRecompile={handleCompileCurrent}
+        onRecompile={() => { void compileLiveWorkspace(undefined, { allowResourceDownload: true }); }}
         onSelectLine={(line, file) => { void handleSelectLine(line, file); }}
         updateNotifier={{
           isChecking: updateNotifier.isChecking,

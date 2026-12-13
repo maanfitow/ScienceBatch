@@ -64,7 +64,8 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
           {t('common:languages.shortEs')}
         </button>
       </div>
-      <div className="welcome-hero">
+      <div className="welcome-content">
+        <div className="welcome-hero">
         <div className="welcome-logo-badge">
           <img
             src={scienceBatchIcon}
@@ -184,7 +185,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                 >
                   <div className="recent-proj-info">
                     <div className="recent-proj-header">
-                      <span className="recent-proj-name">{proj.name}</span>
+                      <span className="recent-proj-name" title={proj.name}>{proj.name}</span>
                       <span className={`recent-engine-badge badge-${proj.engine}`}>
                         {proj.engine.toUpperCase()}
                       </span>
@@ -221,6 +222,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
             )}
           </div>
         </div>
+      </div>
       </div>
     </div>
   );

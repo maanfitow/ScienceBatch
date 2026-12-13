@@ -931,6 +931,7 @@ fn run_worker_blocking(request: WorkerRequest) -> Result<Value, AutomationError>
             );
             Ok(())
         };
+    bundle.resolve_url();
     bundle
         .prepare_resources(&infos, &mut status, &mut writer)
         .map_err(|error| {
@@ -1177,7 +1178,7 @@ fn acquire_lock_file_shared(path: &Path, deadline: Instant) -> Result<File, Auto
     }
 }
 
-fn acquire_bundle_lock(
+pub(super) fn acquire_bundle_lock(
     cache: &Path,
     digest: &str,
     deadline: Instant,
@@ -1620,6 +1621,159 @@ impl Drop for RemoveDirectory {
     }
 }
 
+pub(super) struct PinnedResourceFetcher {
+    cache: PathBuf,
+    root: PathBuf,
+    staging: PathBuf,
+    _staging_cleanup: RemoveDirectory,
+    bundle: tectonic_bundles::itar::ItarBundle,
+    max_storage_bytes: u64,
+    written_storage_bytes: u64,
+    current_cache_bytes: u64,
+}
+
+impl PinnedResourceFetcher {
+    pub(super) fn new(
+        max_download_bytes: u64,
+        max_storage_bytes: u64,
+    ) -> Result<Self, AutomationError> {
+        let pinned = resource_project::pinned_catalog()?;
+        let config = tectonic::config::PersistentConfig::open(false)
+            .map_err(|e| AutomationError::new("cache.unavailable_offline", e.to_string(), 3))?;
+        if config.default_bundle_loc() != pinned.url {
+            return Err(as_error(
+                "resources.bundle_identity_mismatch",
+                "The configured default bundle URL does not match the pinned resource catalog.",
+                3,
+            ));
+        }
+        let cache = super::resources::cache_directory()?;
+        ensure_safe_directory(&cache)?;
+        ensure_managed_directory(&cache)?;
+        let root = cache.join("data").join(&pinned.digest);
+        ensure_safe_directory(&root)?;
+        ensure_managed_directory(&cache.join("data"))?;
+        ensure_managed_directory(&root)?;
+        let current_cache_bytes = measure_cache_bytes(&cache, &root)?;
+        if current_cache_bytes.saturating_add(32 * 1024 * 1024) > CACHE_LIMIT {
+            return Err(as_error(
+                "resource.limit_exceeded",
+                "Bundle cache and reserved temporary storage exceed the 8 GiB cap.",
+                3,
+            ));
+        }
+        let staging = root.join(format!(
+            ".sciencebatch-compile-staging-{}-{}",
+            std::process::id(),
+            TEMP_ID.fetch_add(1, Ordering::Relaxed)
+        ));
+        ensure_safe_directory(&staging)?;
+        ensure_managed_directory(&staging)?;
+        let staging_cleanup = RemoveDirectory(staging.clone());
+        seed_pinned_metadata(&cache, &pinned)?;
+        let mut bundle = tectonic_bundles::itar::ItarBundle::new(pinned.url.clone())
+            .map_err(|e| AutomationError::new("cache.unavailable_offline", e.to_string(), 3))?;
+        bundle
+            .initialize_index(&mut std::io::Cursor::new(pinned.index_bytes.as_slice()))
+            .map_err(|e| AutomationError::new("resources.catalog_invalid", e.to_string(), 4))?;
+        bundle.resolve_url();
+        tectonic_bundles::cache::set_network_download_limit(max_download_bytes);
+        Ok(Self {
+            cache,
+            root,
+            staging,
+            _staging_cleanup: staging_cleanup,
+            bundle,
+            max_storage_bytes,
+            written_storage_bytes: 0,
+            current_cache_bytes,
+        })
+    }
+
+    pub(super) fn fetch_and_cache(
+        &mut self,
+        resource: &resource_project::CatalogResource,
+    ) -> Result<Vec<u8>, AutomationError> {
+        use std::io::Read as _;
+        use tectonic_io_base::{IoProvider as _, OpenResult};
+
+        let reservation = allocated_reservation(resource.length);
+        if self.written_storage_bytes.saturating_add(reservation) > self.max_storage_bytes {
+            return Err(as_error(
+                "resource.limit_exceeded",
+                "On-demand resource download exceeds the storage budget.",
+                3,
+            ));
+        }
+        if self
+            .current_cache_bytes
+            .saturating_add(reservation)
+            .saturating_add(32 * 1024 * 1024)
+            > CACHE_LIMIT
+        {
+            return Err(as_error(
+                "resource.limit_exceeded",
+                "Bundle cache and reserved temporary storage exceed the 8 GiB cap.",
+                3,
+            ));
+        }
+        let bytes = if resource.length == 0 {
+            Vec::new()
+        } else {
+            let mut status = tectonic_status_base::NoopStatusBackend::default();
+            let mut handle = match self.bundle.input_open_name(&resource.path, &mut status) {
+                OpenResult::Ok(handle) => handle,
+                OpenResult::NotAvailable => {
+                    return Err(AutomationError::new(
+                        "resources.catalog_invalid",
+                        format!("Pinned index is missing '{}'.", resource.path),
+                        4,
+                    ));
+                }
+                OpenResult::Err(error) => {
+                    return Err(AutomationError::new(
+                        "cache.unavailable_offline",
+                        format!("Cannot prepare selected resource '{}': {error}", resource.path),
+                        3,
+                    ));
+                }
+            };
+            let mut out = Vec::with_capacity(usize::try_from(resource.length).unwrap_or(0));
+            handle.read_to_end(&mut out).map_err(|error| {
+                AutomationError::new(
+                    "cache.unavailable_offline",
+                    format!("Cannot read downloaded resource '{}': {error}", resource.path),
+                    3,
+                )
+            })?;
+            out
+        };
+        if bytes.len() as u64 != resource.length
+            || format!("{:x}", Sha256::digest(&bytes)) != resource.sha256
+        {
+            return Err(as_error(
+                "cache.integrity_failed",
+                format!(
+                    "Downloaded resource '{}' failed pinned hash verification.",
+                    resource.path
+                ),
+                3,
+            ));
+        }
+        atomic_write(&self.root, &self.staging, &resource.path, &bytes).map_err(|error| {
+            AutomationError::new(
+                "cache.unavailable_offline",
+                format!("Cannot cache resource '{}': {error}", resource.path),
+                3,
+            )
+        })?;
+        self.written_storage_bytes = self.written_storage_bytes.saturating_add(reservation);
+        self.current_cache_bytes = self.current_cache_bytes.saturating_add(reservation);
+        let _ = &self.cache;
+        Ok(bytes)
+    }
+}
+
 fn cleanup_job_staging(root: &Path, job_id: &str) {
     if !job_id
         .bytes()
@@ -1692,8 +1846,8 @@ fn atomic_write_absolute(path: &Path, bytes: &[u8]) -> Result<(), AutomationErro
     }
     Ok(())
 }
-fn enforce_cache_limit(cache: &Path, root: &Path, incoming: u64) -> Result<(), AutomationError> {
-    let mut total = incoming;
+fn measure_cache_bytes(cache: &Path, root: &Path) -> Result<u64, AutomationError> {
+    let mut total = 0u64;
     let mut count = 0usize;
     fn walk(
         path: &Path,
@@ -1763,14 +1917,19 @@ fn enforce_cache_limit(cache: &Path, root: &Path, incoming: u64) -> Result<(), A
         Ok(())
     }
     walk(cache, &mut total, &mut count, 0)?;
-    if total > CACHE_LIMIT {
+    let _ = root;
+    Ok(total)
+}
+
+fn enforce_cache_limit(cache: &Path, root: &Path, incoming: u64) -> Result<(), AutomationError> {
+    let total = measure_cache_bytes(cache, root)?;
+    if total.saturating_add(incoming) > CACHE_LIMIT {
         return Err(as_error(
             "resource.limit_exceeded",
             "Bundle cache and reserved temporary storage exceed the 8 GiB cap.",
             3,
         ));
     }
-    let _ = root;
     let available = fs2::available_space(cache).map_err(|error| {
         AutomationError::new(
             "cache.unavailable_offline",
