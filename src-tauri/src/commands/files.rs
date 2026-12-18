@@ -358,15 +358,13 @@ pub async fn create_project_directory(project_root: String, path: String) -> Res
     Ok(())
 }
 
-/// Renames or moves a file or directory within `project_root`.
-#[command]
-pub async fn rename_project_path(
-    project_root: String,
-    old_path: String,
-    new_path: String,
-) -> Result<(), String> {
-    let (canonical_root, resolved_old) = resolve_contained_path(&project_root, &old_path)?;
-    let (_, resolved_new) = resolve_contained_path(&project_root, &new_path)?;
+async fn rename_project_path_inner(
+    project_root: &str,
+    old_path: &str,
+    new_path: &str,
+) -> Result<bool, String> {
+    let (canonical_root, resolved_old) = resolve_contained_path(project_root, old_path)?;
+    let (_, resolved_new) = resolve_contained_path(project_root, new_path)?;
     if resolved_old == canonical_root || resolved_new == canonical_root {
         return Err("files.cannot_modify_root: Cannot rename or overwrite the project root directory.".to_string());
     }
@@ -399,6 +397,39 @@ pub async fn rename_project_path(
                 resolved_new.display()
             )
         })?;
+
+    let mut comments_updated = false;
+    if let (Ok(old_rel), Ok(new_rel)) = (
+        resolved_old.strip_prefix(&canonical_root),
+        resolved_new.strip_prefix(&canonical_root),
+    ) {
+        let old_rel_str = old_rel.to_string_lossy().replace('\\', "/");
+        let new_rel_str = new_rel.to_string_lossy().replace('\\', "/");
+        let root_for_task = canonical_root.clone();
+        if let Ok(Ok(updated)) = tokio::task::spawn_blocking(move || {
+            crate::comments::rename_comment_file_paths(&root_for_task, &old_rel_str, &new_rel_str)
+        })
+        .await
+        {
+            comments_updated = updated > 0;
+        }
+    }
+
+    Ok(comments_updated)
+}
+
+/// Renames or moves a file or directory within `project_root`.
+#[command]
+pub async fn rename_project_path(
+    app: tauri::AppHandle,
+    project_root: String,
+    old_path: String,
+    new_path: String,
+) -> Result<(), String> {
+    let comments_updated = rename_project_path_inner(&project_root, &old_path, &new_path).await?;
+    if comments_updated {
+        crate::commands::comments::emit_comments_changed(&app, &project_root);
+    }
     Ok(())
 }
 
@@ -697,7 +728,7 @@ pub fn reset_webview_zoom(window: tauri::WebviewWindow) -> Result<(), String> {
 mod tests {
     use super::{
         create_project_directory, create_project_file, create_project_folder, delete_project_path,
-        duplicate_project_path, rename_project_path, resolve_contained_path,
+        duplicate_project_path, rename_project_path_inner, resolve_contained_path,
     };
 
     #[tokio::test]
@@ -852,28 +883,49 @@ mod tests {
         let moved = dir.path().join("archive/final.tex");
         std::fs::write(&src, b"hello").unwrap();
 
-        rename_project_path(
-            root_str.clone(),
-            src.to_string_lossy().into_owned(),
-            moved.to_string_lossy().into_owned(),
+        let thread = crate::comments::add_comment_thread(
+            dir.path(),
+            crate::comments::CreateCommentThreadInput {
+                file_path: "draft.tex".into(),
+                start_line: 1,
+                end_line: None,
+                start_column: None,
+                end_column: None,
+                quote: None,
+                content_override: None,
+                author: "Reviewer".into(),
+                author_kind: crate::comments::CommentAuthorKind::User,
+                body: "Track across rename".into(),
+            },
+        )
+        .unwrap();
+
+        let comments_updated = rename_project_path_inner(
+            &root_str,
+            &src.to_string_lossy(),
+            &moved.to_string_lossy(),
         )
         .await
         .unwrap();
+        assert!(comments_updated);
         assert!(!src.exists());
         assert_eq!(std::fs::read(&moved).unwrap(), b"hello");
+        let reloaded = crate::comments::list_comments(dir.path(), None, None).unwrap();
+        assert_eq!(reloaded.threads[0].id, thread.id);
+        assert_eq!(reloaded.threads[0].file_path, "archive/final.tex");
 
         let other = dir.path().join("other.tex");
         std::fs::write(&other, b"other").unwrap();
-        assert!(rename_project_path(
-            root_str.clone(),
-            moved.to_string_lossy().into_owned(),
-            other.to_string_lossy().into_owned(),
+        assert!(rename_project_path_inner(
+            &root_str,
+            &moved.to_string_lossy(),
+            &other.to_string_lossy(),
         )
         .await
         .is_err());
 
         assert!(
-            rename_project_path(root_str.clone(), ".".into(), "renamed_root".into())
+            rename_project_path_inner(&root_str, ".", "renamed_root")
                 .await
                 .is_err()
         );

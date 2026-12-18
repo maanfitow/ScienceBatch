@@ -71,9 +71,13 @@ async fn stdio_mcp_initializes_lists_tools_and_enforces_project_root_and_write_p
         "sciencebatch_resources_prepare_project",
         "sciencebatch_workspace_instances",
         "sciencebatch_workspace",
+        "sciencebatch_comments_list",
+        "sciencebatch_comments_add",
+        "sciencebatch_comments_resolve",
     ] {
         assert!(names.contains(&expected), "missing MCP tool {expected}");
     }
+    assert_eq!(names.len(), 18, "expected 18 registered MCP tools, got {names:?}");
     let read_tool = tools
         .iter()
         .find(|tool| tool.name == "sciencebatch_read")
@@ -89,6 +93,7 @@ async fn stdio_mcp_initializes_lists_tools_and_enforces_project_root_and_write_p
         "sciencebatch_resources_analyze",
         "sciencebatch_resources_plan",
         "sciencebatch_resources_list",
+        "sciencebatch_comments_list",
     ] {
         let tool = tools
             .iter()
@@ -250,6 +255,53 @@ async fn stdio_mcp_initializes_lists_tools_and_enforces_project_root_and_write_p
         "resources.download_denied"
     );
 
+    let comments_listed_ro = client
+        .peer()
+        .call_tool(
+            CallToolRequestParams::new("sciencebatch_comments_list").with_arguments(map(json!({
+                "project": root
+            }))),
+        )
+        .await
+        .expect("call read-only comments list");
+    assert_eq!(comments_listed_ro.is_error, Some(false));
+    assert_eq!(comments_listed_ro.structured_content.unwrap()["data"]["threads"].as_array().unwrap().len(), 0);
+    assert!(!root.join(".sciencebatch").exists());
+
+    let comments_add_denied = client
+        .peer()
+        .call_tool(
+            CallToolRequestParams::new("sciencebatch_comments_add").with_arguments(map(json!({
+                "project": root,
+                "file": "main.tex",
+                "startLine": 1,
+                "body": "Should be denied without --allow-write"
+            }))),
+        )
+        .await
+        .expect("call denied comments add");
+    assert_eq!(comments_add_denied.is_error, Some(true));
+    assert_eq!(
+        comments_add_denied.structured_content.unwrap()["error"]["code"],
+        "permission.write_required"
+    );
+
+    let comments_resolve_denied = client
+        .peer()
+        .call_tool(
+            CallToolRequestParams::new("sciencebatch_comments_resolve").with_arguments(map(json!({
+                "project": root,
+                "threadId": "thr_1"
+            }))),
+        )
+        .await
+        .expect("call denied comments resolve");
+    assert_eq!(comments_resolve_denied.is_error, Some(true));
+    assert_eq!(
+        comments_resolve_denied.structured_content.unwrap()["error"]["code"],
+        "permission.write_required"
+    );
+
     client.cancel().await.expect("stop read-only MCP server");
     let mut writable_command = Command::new(env!("CARGO_BIN_EXE_sciencebatch-cli"));
     writable_command
@@ -378,6 +430,82 @@ async fn stdio_mcp_initializes_lists_tools_and_enforces_project_root_and_write_p
     assert_eq!(
         outside_result.structured_content.unwrap()["error"]["code"],
         "path.outside_project"
+    );
+
+    let added_comment = client
+        .peer()
+        .call_tool(
+            CallToolRequestParams::new("sciencebatch_comments_add").with_arguments(map(json!({
+                "project": created_root,
+                "file": "main.typ",
+                "startLine": 1,
+                "body": "Review note from MCP"
+            }))),
+        )
+        .await
+        .expect("add comment via MCP");
+    assert_eq!(added_comment.is_error, Some(false));
+    let thread_id = added_comment.structured_content.unwrap()["data"]["thread"]["id"]
+        .as_str()
+        .expect("thread id")
+        .to_string();
+
+    let replied_comment = client
+        .peer()
+        .call_tool(
+            CallToolRequestParams::new("sciencebatch_comments_add").with_arguments(map(json!({
+                "project": created_root,
+                "threadId": thread_id,
+                "author": "Author",
+                "authorKind": "user",
+                "body": "Addressed"
+            }))),
+        )
+        .await
+        .expect("reply to comment via MCP");
+    assert_eq!(replied_comment.is_error, Some(false));
+    assert_eq!(
+        replied_comment.structured_content.unwrap()["data"]["thread"]["messages"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+
+    let resolved_comment = client
+        .peer()
+        .call_tool(
+            CallToolRequestParams::new("sciencebatch_comments_resolve").with_arguments(map(json!({
+                "project": created_root,
+                "threadId": thread_id,
+                "status": "resolved"
+            }))),
+        )
+        .await
+        .expect("resolve comment via MCP");
+    assert_eq!(resolved_comment.is_error, Some(false));
+    assert_eq!(
+        resolved_comment.structured_content.unwrap()["data"]["thread"]["status"],
+        "resolved"
+    );
+
+    let listed_comments = client
+        .peer()
+        .call_tool(
+            CallToolRequestParams::new("sciencebatch_comments_list").with_arguments(map(json!({
+                "project": created_root,
+                "status": "resolved"
+            }))),
+        )
+        .await
+        .expect("list resolved comments via MCP");
+    assert_eq!(listed_comments.is_error, Some(false));
+    assert_eq!(
+        listed_comments.structured_content.unwrap()["data"]["threads"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
     );
 
     client.cancel().await.expect("stop writable MCP server");

@@ -59,7 +59,10 @@
   },
   "view": {
     "toggleSidebar": "Toggle Sidebar",
+    "toggleTerminal": "Terminal & AI Assistants",
     "searchInFiles": "Search in Files",
+    "comments": "Comments",
+    "addComment": "Add Review Comment",
     "outline": "Outline",
     "pdfPreview": "PDF Preview",
     "logsDiagnostics": "Logs & Diagnostics",
@@ -97,6 +100,7 @@
     "stopCompilation": "Stop Compilation",
     "compileDocument": "Compile Document",
     "projectResources": "Project Resources…",
+    "configureAssistants": "Configure AI Assistants (MCP & Skills)…",
     "activeEngineSection": "Active Typesetting Engine",
     "engineLatex": "LaTeX (Tectonic RAM VFS)",
     "engineTypst": "Typst (Rust Native in-memory)"
@@ -167,7 +171,9 @@
     "wordExportUnsupportedHint": "Detected Pandoc {{version}} is unsupported (requires {{minimum}}+).",
     "enableWordExportButton": "Enable Word Export…",
     "recheckPathButton": "Re-check PATH",
-    "recheckingPathButton": "Checking…"
+    "recheckingPathButton": "Checking…",
+    "toggleTerminalTooltip": "Toggle Terminal & AI Assistants ({{shortcut}})",
+    "toggleTerminalAria": "Toggle Terminal & AI Assistants"
   },
   "welcome": {
     "subtitle": "High-performance local typesetting environment for <strong>LaTeX</strong> and <strong>Typst</strong>.",
@@ -308,6 +314,9 @@
       "previewZoomDescription": "Initial zoom level used when opening or resetting the PDF preview.",
       "previewZoomReset": "Reset (100%)",
       "percentValue": "{{percent}}%",
+      "reviewAuthorName": "Review author name",
+      "reviewAuthorNameDescription": "Name shown on new review comments and replies.",
+      "reviewAuthorNamePlaceholder": "Leave blank to use Git or system user name",
       "updatesLabel": "Software Updates",
       "updatesDescription": "Check GitHub Releases for newer ScienceBatch builds.",
       "updatesCurrentVersion": "Version {{version}}",

@@ -13,7 +13,7 @@ import { registerTypstLanguageSupport } from '../editor/typstLanguage';
 import { registerTypstCompletion } from '../editor/typstCompletion';
 import { registerBibtexLanguage } from '../editor/bibtexLanguage';
 import { useTheme, registerMonacoCustomThemes } from '../themes/ThemeContext';
-import { DiagnosticItem } from '../types';
+import { DiagnosticItem, type CommentThread } from '../types';
 import {
   CURSOR_PREFERENCES_CHANGED_EVENT,
   EDITOR_PREFERENCES_CHANGED_EVENT,
@@ -64,6 +64,11 @@ import { registerEditorClipboardCopy } from '../editor/editorClipboard';
 import i18n from '../i18n';
 
 const LARGE_DOCUMENT_INTERACTIVE_LIMIT = 1024 * 1024;
+const COMMENT_HOVER_PREVIEW_LIMIT = 160;
+
+function escapeMarkdownText(value: string): string {
+  return value.replace(/([\\`*_{}[\]()#+\-!|><])/g, '\\$1');
+}
 
 function eligibleWritingLanguage(engine: WritingLanguage, activeFilePath: string | null | undefined, isScratchpad: boolean): WritingLanguage | null {
   if (activeFilePath) {
@@ -152,6 +157,16 @@ interface EditorViewProps {
   smoothScrolling?: boolean;
   cursorSmoothCaretAnimation?: EditorSmoothCaretMode;
   keymaps?: KeymapSettings;
+  commentThreads?: CommentThread[];
+  activeCommentThreadId?: string | null;
+  onRequestAddComment?: (draft: {
+    startLine: number;
+    endLine: number;
+    startColumn?: number;
+    endColumn?: number;
+    quote: string;
+  }) => void;
+  onSelectCommentThread?: (threadId: string) => void;
 }
 
 export const EditorView: React.FC<EditorViewProps> = ({
@@ -191,9 +206,13 @@ export const EditorView: React.FC<EditorViewProps> = ({
   smoothScrolling,
   cursorSmoothCaretAnimation,
   keymaps,
+  commentThreads,
+  activeCommentThreadId,
+  onRequestAddComment,
+  onSelectCommentThread,
 }) => {
   const { monacoTheme } = useTheme();
-  const { i18n: reactI18n } = useTranslation('writing');
+  const { t, i18n: reactI18n } = useTranslation(['writing', 'editor']);
   const activeLanguage = reactI18n.language;
   const editorContainerRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<monacoType.editor.IStandaloneCodeEditor | null>(null);
@@ -219,6 +238,19 @@ export const EditorView: React.FC<EditorViewProps> = ({
   const cursorListenerRef = useRef<monacoType.IDisposable | null>(null);
   const jumpHighlightCollectionRef = useRef<monacoType.editor.IEditorDecorationsCollection | null>(null);
   const jumpHighlightTimerRef = useRef<number | null>(null);
+  const commentDecorationsCollectionRef = useRef<monacoType.editor.IEditorDecorationsCollection | null>(null);
+  const commentPropsRef = useRef({
+    commentThreads,
+    activeCommentThreadId,
+    onRequestAddComment,
+    onSelectCommentThread,
+  });
+  commentPropsRef.current = {
+    commentThreads,
+    activeCommentThreadId,
+    onRequestAddComment,
+    onSelectCommentThread,
+  };
   const lastAppliedJumpSeqRef = useRef<number>(0);
   const latestJumpRequestRef = useRef(jumpRequest);
   latestJumpRequestRef.current = jumpRequest;
@@ -461,6 +493,11 @@ export const EditorView: React.FC<EditorViewProps> = ({
         run: () => window.dispatchEvent(new CustomEvent('sciencebatch:toggle-sidebar')),
       },
       {
+        id: 'view.toggleTerminal',
+        label: 'Toggle Terminal',
+        run: () => window.dispatchEvent(new CustomEvent('sciencebatch:toggle-terminal')),
+      },
+      {
         id: 'view.searchInFiles',
         label: 'Search in Files',
         run: () => window.dispatchEvent(new CustomEvent('sciencebatch:open-search')),
@@ -505,10 +542,43 @@ export const EditorView: React.FC<EditorViewProps> = ({
       });
     });
 
+    const addCommentKb = toMonacoKeybinding(monaco, currentKeymaps['review.addComment']);
+    const addCommentDisposable = editor.addAction({
+      id: 'sciencebatch.review.addComment',
+      label: t('editor:comments.addCommentAction'),
+      keybindings: addCommentKb !== null ? [addCommentKb] : undefined,
+      contextMenuGroupId: 'navigation',
+      contextMenuOrder: 1.5,
+      run: () => {
+        if (document.body.dataset.recordingKeymap === 'true') return;
+        const model = editor.getModel();
+        if (!model || model.isDisposed()) return;
+        const selection = editor.getSelection();
+        if (selection && !selection.isEmpty()) {
+          commentPropsRef.current.onRequestAddComment?.({
+            startLine: selection.startLineNumber,
+            endLine: selection.endLineNumber,
+            startColumn: selection.startColumn,
+            endColumn: selection.endColumn,
+            quote: model.getValueInRange(selection),
+          });
+          return;
+        }
+        const pos = editor.getPosition() ?? selection?.getStartPosition();
+        const line = pos ? pos.lineNumber : 1;
+        commentPropsRef.current.onRequestAddComment?.({
+          startLine: line,
+          endLine: line,
+          quote: model.getLineContent(line),
+        });
+      },
+    });
+
     return () => {
       disposables.forEach((disposable) => disposable.dispose());
+      addCommentDisposable.dispose();
     };
-  }, [isEditorMounted, keymapsSignature]);
+  }, [isEditorMounted, keymapsSignature, t]);
 
   // Global safeguard: intercept window.open calls to open external URLs in the OS default browser
   useEffect(() => {
@@ -924,6 +994,8 @@ export const EditorView: React.FC<EditorViewProps> = ({
     }
     jumpHighlightCollectionRef.current?.clear();
     jumpHighlightCollectionRef.current = null;
+    commentDecorationsCollectionRef.current?.clear();
+    commentDecorationsCollectionRef.current = null;
     const monaco = monacoRef.current;
     if (monaco) {
       for (const uri of modelUrisRef.current.values()) monaco.editor.getModel(uri)?.dispose();
@@ -1046,11 +1118,185 @@ export const EditorView: React.FC<EditorViewProps> = ({
     };
     window.addEventListener('sciencebatch:open-find-replace', handleFindReplace);
     window.addEventListener('sciencebatch:editor-action', handleEditorAction);
+    const handleRequestAddComment = () => {
+      const editor = editorRef.current;
+      const model = editor?.getModel();
+      if (!editor || !model || model.isDisposed()) return;
+      const selection = editor.getSelection();
+      if (selection && !selection.isEmpty()) {
+        commentPropsRef.current.onRequestAddComment?.({
+          startLine: selection.startLineNumber,
+          endLine: selection.endLineNumber,
+          startColumn: selection.startColumn,
+          endColumn: selection.endColumn,
+          quote: model.getValueInRange(selection),
+        });
+        return;
+      }
+      const pos = editor.getPosition() ?? selection?.getStartPosition();
+      const line = pos ? pos.lineNumber : 1;
+      commentPropsRef.current.onRequestAddComment?.({
+        startLine: line,
+        endLine: line,
+        quote: model.getLineContent(line),
+      });
+    };
+    window.addEventListener('sciencebatch:request-add-comment', handleRequestAddComment);
     return () => {
       window.removeEventListener('sciencebatch:open-find-replace', handleFindReplace);
       window.removeEventListener('sciencebatch:editor-action', handleEditorAction);
+      window.removeEventListener('sciencebatch:request-add-comment', handleRequestAddComment);
     };
   }, []);
+
+  // Sync review comment decorations & glyph margin hover cards
+  useEffect(() => {
+    commentDecorationsCollectionRef.current?.clear();
+    const editor = editorRef.current;
+    const monaco = monacoRef.current;
+    if (!isEditorMounted || !editor || !monaco) return;
+
+    const model = editor.getModel();
+    if (!model || model.isDisposed()) return;
+
+    const activeThreads = (commentThreads ?? []).filter((thread) => !thread.anchor.detached);
+    if (activeThreads.length === 0) {
+      commentDecorationsCollectionRef.current = null;
+      return;
+    }
+
+    const lineCount = Math.max(1, model.getLineCount());
+    const decorations: monacoType.editor.IModelDeltaDecoration[] = activeThreads.map((thread) => {
+      const startLine = Math.min(Math.max(1, thread.anchor.startLine), lineCount);
+      const endLine = Math.min(Math.max(startLine, thread.anchor.endLine), lineCount);
+      const startMaxCol = Math.max(1, model.getLineMaxColumn(startLine));
+      const endMaxCol = Math.max(1, model.getLineMaxColumn(endLine));
+
+      const rawStartCol = thread.anchor.startColumn;
+      const rawEndCol = thread.anchor.endColumn;
+      const hasValidColumns =
+        typeof rawStartCol === 'number' &&
+        typeof rawEndCol === 'number' &&
+        rawStartCol >= 1 &&
+        rawEndCol >= 1 &&
+        rawStartCol <= startMaxCol &&
+        rawEndCol <= endMaxCol &&
+        (startLine < endLine || rawEndCol > rawStartCol);
+
+      const range: monacoType.IRange = hasValidColumns
+        ? {
+            startLineNumber: startLine,
+            startColumn: rawStartCol,
+            endLineNumber: endLine,
+            endColumn: rawEndCol,
+          }
+        : {
+            startLineNumber: startLine,
+            startColumn: 1,
+            endLineNumber: endLine,
+            endColumn: endMaxCol,
+          };
+
+      const isActive = thread.id === activeCommentThreadId;
+      const isResolved = thread.status === 'resolved';
+      const hasAgentMessage = thread.messages.some((msg) => msg.authorKind === 'agent');
+
+      const className = [
+        'monaco-comment-highlight',
+        isActive ? 'monaco-comment-highlight-active' : '',
+        isResolved ? 'monaco-comment-highlight-resolved' : '',
+      ]
+        .filter(Boolean)
+        .join(' ');
+
+      const glyphMarginClassName = [
+        'monaco-comment-glyph',
+        isResolved ? 'monaco-comment-glyph-resolved' : 'monaco-comment-glyph-open',
+        isActive ? 'monaco-comment-glyph-active' : '',
+        hasAgentMessage ? 'monaco-comment-glyph-agent' : '',
+      ]
+        .filter(Boolean)
+        .join(' ');
+
+      const firstMessage = thread.messages[0];
+      const author = firstMessage?.author || t('editor:comments.defaultAuthor');
+      const statusLabel = isResolved
+        ? t('editor:comments.statusResolved')
+        : t('editor:comments.statusOpen');
+      const replyCount = Math.max(0, thread.messages.length - 1);
+      const replyText =
+        replyCount > 0
+          ? ` · ${t('editor:comments.replyCount', { count: replyCount })}`
+          : '';
+      const rawPreview = (firstMessage?.body ?? '').replace(/\s+/g, ' ').trim();
+      const preview =
+        rawPreview.length > COMMENT_HOVER_PREVIEW_LIMIT
+          ? `${rawPreview.slice(0, COMMENT_HOVER_PREVIEW_LIMIT - 1)}…`
+          : rawPreview;
+      const hoverValue = preview
+        ? `**${escapeMarkdownText(author)}** · ${escapeMarkdownText(statusLabel)}${escapeMarkdownText(replyText)}\n\n${escapeMarkdownText(preview)}`
+        : `**${escapeMarkdownText(author)}** · ${escapeMarkdownText(statusLabel)}${escapeMarkdownText(replyText)}`;
+
+      return {
+        range,
+        options: {
+          isWholeLine: !hasValidColumns,
+          className,
+          glyphMarginClassName,
+          glyphMarginHoverMessage: {
+            value: hoverValue,
+            isTrusted: false,
+          },
+          stickiness: monaco.editor.TrackedRangeStickiness.NeverGrowsWhenTypingAtEdges,
+        },
+      };
+    });
+
+    commentDecorationsCollectionRef.current = editor.createDecorationsCollection(decorations);
+  }, [isEditorMounted, commentThreads, activeCommentThreadId, activeFilePath, documentId, t]);
+
+  // Select comment thread when clicking the glyph margin
+  useEffect(() => {
+    const editor = editorRef.current;
+    const monaco = monacoRef.current;
+    if (!isEditorMounted || !editor || !monaco) return;
+
+    const disposable = editor.onMouseDown((event) => {
+      if (event.target.type !== monaco.editor.MouseTargetType.GUTTER_GLYPH_MARGIN) {
+        return;
+      }
+      const line = event.target.position?.lineNumber;
+      if (!line) return;
+
+      const matching = (commentPropsRef.current.commentThreads ?? []).filter(
+        (thread) =>
+          !thread.anchor.detached &&
+          line >= thread.anchor.startLine &&
+          line <= thread.anchor.endLine,
+      );
+      if (matching.length === 0) return;
+
+      const activeId = commentPropsRef.current.activeCommentThreadId;
+      matching.sort((a, b) => {
+        const aOpen = a.status === 'open' ? 0 : 1;
+        const bOpen = b.status === 'open' ? 0 : 1;
+        if (aOpen !== bOpen) return aOpen - bOpen;
+        const aActive = a.id === activeId ? 0 : 1;
+        const bActive = b.id === activeId ? 0 : 1;
+        if (aActive !== bActive) return aActive - bActive;
+        const aDist = Math.abs(line - a.anchor.startLine);
+        const bDist = Math.abs(line - b.anchor.startLine);
+        if (aDist !== bDist) return aDist - bDist;
+        return (a.anchor.endLine - a.anchor.startLine) - (b.anchor.endLine - b.anchor.startLine);
+      });
+
+      commentPropsRef.current.onSelectCommentThread?.(matching[0].id);
+    });
+
+    return () => {
+      disposable.dispose();
+    };
+  }, [isEditorMounted]);
 
   const bracketPairColorizationOption = useMemo(
     () => ({ enabled: effectiveBracketPairColorization }),

@@ -1,3 +1,4 @@
+pub mod comments;
 pub mod compiler;
 pub mod diagnostics;
 pub mod ffi;

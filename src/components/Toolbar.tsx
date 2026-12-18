@@ -17,6 +17,7 @@ import {
   Archive,
   ChevronDown,
   FileOutput,
+  Terminal,
 } from 'lucide-react';
 import { DEFAULT_KEYMAPS, formatBindingForDisplay } from '../settings/keymaps';
 import type { KeymapSettings } from '../types/settings';
@@ -48,6 +49,8 @@ interface ToolbarProps {
   pandoc?: PandocModel;
   onExportDocx?: () => void;
   onOpenWordExportSetup?: () => void;
+  terminalOpen?: boolean;
+  onToggleTerminal?: () => void;
 }
 
 export const Toolbar: React.FC<ToolbarProps> = ({
@@ -75,6 +78,8 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   pandoc,
   onExportDocx,
   onOpenWordExportSetup,
+  terminalOpen = false,
+  onToggleTerminal,
 }) => {
   const { t } = useTranslation(['menu', 'common']);
   const [isExportOpen, setIsExportOpen] = useState(false);
@@ -82,6 +87,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   const compileShortcut = formatBindingForDisplay(keymaps['file.compile']);
   const saveShortcut = formatBindingForDisplay(keymaps['file.save']);
   const toggleSidebarShortcut = formatBindingForDisplay(keymaps['view.toggleSidebar']);
+  const toggleTerminalShortcut = formatBindingForDisplay(keymaps['view.toggleTerminal']);
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -433,6 +439,20 @@ export const Toolbar: React.FC<ToolbarProps> = ({
             </div>
           )}
         </div>
+
+        {/* Embedded Terminal & AI Assistants Toggle */}
+        {onToggleTerminal && (
+          <button
+            type="button"
+            className={`btn btn-icon ${terminalOpen ? 'btn-terminal-active' : ''}`}
+            onClick={onToggleTerminal}
+            title={t('menu:toolbar.toggleTerminalTooltip', { shortcut: toggleTerminalShortcut })}
+            aria-label={t('menu:toolbar.toggleTerminalAria')}
+            aria-pressed={terminalOpen}
+          >
+            <Terminal size={16} />
+          </button>
+        )}
       </div>
     </header>
   );

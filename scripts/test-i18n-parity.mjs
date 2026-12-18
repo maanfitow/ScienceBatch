@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 
 const LOCALES_DIR = path.resolve('src/locales');
-const NAMESPACES = ['common', 'menu', 'sidebar', 'git', 'resources', 'editor', 'errors', 'writing'];
+const NAMESPACES = ['common', 'menu', 'sidebar', 'git', 'resources', 'editor', 'errors', 'writing', 'terminal'];
 
 function flattenEntries(value, prefix = '') {
   const out = new Map();

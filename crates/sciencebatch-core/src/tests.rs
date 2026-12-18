@@ -658,3 +658,360 @@ fn test_ffi_capabilities_and_invalid_json_error() {
     assert!(!err_resp.success);
     assert!(!err_resp.errors.is_empty());
 }
+
+#[test]
+fn test_comments_empty_project_read_creates_no_directory() {
+    use crate::comments::{load_comments, list_comments, COMMENTS_DIR_NAME};
+
+    let project = tempfile::tempdir().unwrap();
+    let store = load_comments(project.path()).unwrap();
+    assert_eq!(store.schema_version, 1);
+    assert!(store.threads.is_empty());
+    assert!(
+        !project.path().join(COMMENTS_DIR_NAME).exists(),
+        ".sciencebatch/ must not be created on read"
+    );
+
+    let listed = list_comments(project.path(), None, None).unwrap();
+    assert!(listed.threads.is_empty());
+    assert!(!project.path().join(COMMENTS_DIR_NAME).exists());
+}
+
+#[test]
+fn test_comments_path_normalization_and_traversal_rejection() {
+    use crate::comments::normalize_comment_file_path;
+
+    assert_eq!(
+        normalize_comment_file_path(r".\chapters\intro.tex").unwrap(),
+        "chapters/intro.tex"
+    );
+    assert_eq!(
+        normalize_comment_file_path("./main.tex").unwrap(),
+        "main.tex"
+    );
+
+    for bad in [
+        "",
+        "   ",
+        ".",
+        "./",
+        "/etc/passwd",
+        "\\Windows\\System32",
+        "C:\\paper\\main.tex",
+        "../secret.tex",
+        "chapters/../../secret.tex",
+        "chapters/a\0b.tex",
+    ] {
+        let err = normalize_comment_file_path(bad).unwrap_err();
+        assert!(
+            err.starts_with("comments.invalid_path:"),
+            "expected comments.invalid_path for {bad:?}, got {err}"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn test_comments_rejects_symlink_storage() {
+    use crate::comments::{load_comments, save_comments, CommentsStore, COMMENTS_DIR_NAME, COMMENTS_FILE_NAME};
+
+    let project = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    std::os::unix::fs::symlink(outside.path(), project.path().join(COMMENTS_DIR_NAME)).unwrap();
+
+    let err = load_comments(project.path()).unwrap_err();
+    assert!(err.starts_with("comments.invalid_path:"), "got {err}");
+
+    let project2 = tempfile::tempdir().unwrap();
+    std::fs::create_dir(project2.path().join(COMMENTS_DIR_NAME)).unwrap();
+    std::fs::write(outside.path().join("target.json"), "{}").unwrap();
+    std::os::unix::fs::symlink(
+        outside.path().join("target.json"),
+        project2.path().join(COMMENTS_DIR_NAME).join(COMMENTS_FILE_NAME),
+    )
+    .unwrap();
+    let err2 = save_comments(project2.path(), &CommentsStore::default()).unwrap_err();
+    assert!(err2.starts_with("comments.invalid_path:"), "got {err2}");
+}
+
+#[test]
+fn test_comments_full_crud_and_last_message_cleanup() {
+    use crate::comments::{
+        add_comment_thread, delete_comment_message, delete_comment_thread, edit_comment_message,
+        list_comments, reply_comment_thread, set_comment_thread_status, CommentAuthorKind,
+        CommentThreadStatus, CreateCommentThreadInput, COMMENTS_DIR_NAME, COMMENTS_RELATIVE_PATH,
+    };
+
+    let project = tempfile::tempdir().unwrap();
+    std::fs::write(
+        project.path().join("main.tex"),
+        "Line 1\nLine 2\nTarget line 3\nLine 4\n",
+    )
+    .unwrap();
+
+    let created = add_comment_thread(
+        project.path(),
+        CreateCommentThreadInput {
+            file_path: "./main.tex".into(),
+            start_line: 3,
+            end_line: Some(3),
+            start_column: None,
+            end_column: None,
+            quote: None,
+            content_override: None,
+            author: "Reviewer".into(),
+            author_kind: CommentAuthorKind::User,
+            body: "Clarify this claim.".into(),
+        },
+    )
+    .unwrap();
+    assert_eq!(created.file_path, "main.tex");
+    assert_eq!(created.status, CommentThreadStatus::Open);
+    assert_eq!(created.anchor.quote, "Target line 3");
+    assert_eq!(created.anchor.context_before, "Line 1\nLine 2");
+    assert_eq!(created.anchor.context_after, "Line 4");
+    assert!(created.created_at.ends_with('Z'));
+    assert!(project.path().join(COMMENTS_RELATIVE_PATH).exists());
+
+    let replied = reply_comment_thread(
+        project.path(),
+        &created.id,
+        "AI Assistant",
+        CommentAuthorKind::Agent,
+        "Added citation.",
+    )
+    .unwrap();
+    assert_eq!(replied.messages.len(), 2);
+    let reply_id = replied.messages[1].id.clone();
+
+    let edited = edit_comment_message(
+        project.path(),
+        &created.id,
+        &reply_id,
+        "Added Einstein (1905) citation.",
+    )
+    .unwrap();
+    assert_eq!(edited.messages[1].body, "Added Einstein (1905) citation.");
+    assert!(edited.messages[1].updated_at.is_some());
+
+    let resolved =
+        set_comment_thread_status(project.path(), &created.id, CommentThreadStatus::Resolved)
+            .unwrap();
+    assert_eq!(resolved.status, CommentThreadStatus::Resolved);
+
+    let open_only = list_comments(project.path(), Some("main.tex"), Some(CommentThreadStatus::Open)).unwrap();
+    assert!(open_only.threads.is_empty());
+
+    let resolved_only =
+        list_comments(project.path(), Some("main.tex"), Some(CommentThreadStatus::Resolved))
+            .unwrap();
+    assert_eq!(resolved_only.threads.len(), 1);
+
+    // Delete reply -> thread remains with 1 message.
+    let remaining = delete_comment_message(project.path(), &created.id, &reply_id).unwrap();
+    assert!(remaining.is_some());
+    assert_eq!(remaining.unwrap().messages.len(), 1);
+
+    // Delete last message -> thread is removed and empty .sciencebatch/ is cleaned up.
+    let first_msg_id = created.messages[0].id.clone();
+    let after_last = delete_comment_message(project.path(), &created.id, &first_msg_id).unwrap();
+    assert!(after_last.is_none());
+    assert!(!project.path().join(COMMENTS_RELATIVE_PATH).exists());
+    assert!(!project.path().join(COMMENTS_DIR_NAME).exists());
+
+    // Create another and delete via delete_comment_thread.
+    let created2 = add_comment_thread(
+        project.path(),
+        CreateCommentThreadInput {
+            file_path: "main.tex".into(),
+            start_line: 1,
+            end_line: None,
+            start_column: None,
+            end_column: None,
+            quote: None,
+            content_override: None,
+            author: "Reviewer".into(),
+            author_kind: CommentAuthorKind::User,
+            body: "Second note".into(),
+        },
+    )
+    .unwrap();
+    delete_comment_thread(project.path(), &created2.id).unwrap();
+    assert!(!project.path().join(COMMENTS_DIR_NAME).exists());
+}
+
+#[test]
+fn test_comments_anchor_reconciliation_cases() {
+    use crate::comments::{
+        capture_anchor_from_content, reconcile_thread_anchor, CommentAnchor,
+    };
+
+    // 1. Empty quote clamping + empty file detached handling.
+    let mut empty_quote_anchor = CommentAnchor {
+        start_line: 10,
+        end_line: 12,
+        start_column: None,
+        end_column: None,
+        quote: "   ".into(),
+        context_before: String::new(),
+        context_after: String::new(),
+        detached: false,
+    };
+    reconcile_thread_anchor(&mut empty_quote_anchor, "a\nb\nc\n");
+    assert_eq!(empty_quote_anchor.start_line, 3);
+    assert_eq!(empty_quote_anchor.end_line, 3);
+    assert!(!empty_quote_anchor.detached);
+
+    reconcile_thread_anchor(&mut empty_quote_anchor, "");
+    assert!(empty_quote_anchor.detached);
+    assert_eq!(empty_quote_anchor.start_line, 1);
+
+    // 2. Exact span match stays put.
+    let initial_doc = "intro\nalpha\ntarget line\nomega\noutro\n";
+    let mut anchor = capture_anchor_from_content(initial_doc, 3, Some(3), None, None, None).unwrap();
+    assert!(!reconcile_thread_anchor(&mut anchor, initial_doc));
+    assert_eq!((anchor.start_line, anchor.end_line, anchor.detached), (3, 3, false));
+
+    // 3. Duplicate quote lines scored by surrounding context + distance tie-break.
+    let dup_doc = "\
+intro
+other
+changed line
+target line
+other2
+prep1
+intro
+alpha
+target line
+omega
+outro
+intro
+alpha
+target line
+omega
+outro
+";
+    // Moving from line 3: line 4 has no matching context (score 0),
+    // line 9 and line 14 both match context_before ("intro\nalpha", +2) and context_after ("omega\noutro", +2),
+    // and line 9 is closer to 3 than line 14.
+    assert!(reconcile_thread_anchor(&mut anchor, dup_doc));
+    assert_eq!((anchor.start_line, anchor.end_line, anchor.detached), (9, 9, false));
+
+    // 4. Context-only bracket fallback when quoted text was rewritten (<= 20 lines between contexts).
+    let bracket_doc = "intro\nalpha\nrewritten line A\nrewritten line B\nomega\noutro\n";
+    let mut bracket_anchor = capture_anchor_from_content(
+        "intro\nalpha\nold target\nomega\noutro\n",
+        3,
+        Some(3),
+        None,
+        None,
+        None,
+    )
+    .unwrap();
+    assert!(reconcile_thread_anchor(&mut bracket_anchor, bracket_doc));
+    assert_eq!(
+        (bracket_anchor.start_line, bracket_anchor.end_line, bracket_anchor.detached),
+        (3, 4, false)
+    );
+
+    // 5. Orphaned fallback sets detached = true and clamps lines without dropping.
+    let mut orphan_anchor = capture_anchor_from_content(
+        "ctx1\nctx2\nvanished\nctx3\nctx4\n",
+        3,
+        Some(3),
+        None,
+        None,
+        None,
+    )
+    .unwrap();
+    assert!(reconcile_thread_anchor(&mut orphan_anchor, "only one line\n"));
+    assert_eq!(
+        (orphan_anchor.start_line, orphan_anchor.end_line, orphan_anchor.detached),
+        (1, 1, true)
+    );
+}
+
+#[test]
+fn test_comments_rename_file_paths_for_file_and_directory_prefix() {
+    use crate::comments::{
+        add_comment_thread, list_comments, rename_comment_file_paths, CommentAuthorKind,
+        CreateCommentThreadInput,
+    };
+
+    let project = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(project.path().join("chapters/sub")).unwrap();
+    std::fs::write(project.path().join("chapters/intro.tex"), "hello\n").unwrap();
+    std::fs::write(project.path().join("chapters/sub/part.tex"), "world\n").unwrap();
+    std::fs::write(project.path().join("chapters_extra.tex"), "stay\n").unwrap();
+
+    add_comment_thread(
+        project.path(),
+        CreateCommentThreadInput {
+            file_path: "chapters/intro.tex".into(),
+            start_line: 1,
+            end_line: None,
+            start_column: None,
+            end_column: None,
+            quote: None,
+            content_override: None,
+            author: "User".into(),
+            author_kind: CommentAuthorKind::User,
+            body: "Intro note".into(),
+        },
+    )
+    .unwrap();
+    add_comment_thread(
+        project.path(),
+        CreateCommentThreadInput {
+            file_path: "chapters/sub/part.tex".into(),
+            start_line: 1,
+            end_line: None,
+            start_column: None,
+            end_column: None,
+            quote: None,
+            content_override: None,
+            author: "User".into(),
+            author_kind: CommentAuthorKind::User,
+            body: "Sub note".into(),
+        },
+    )
+    .unwrap();
+    add_comment_thread(
+        project.path(),
+        CreateCommentThreadInput {
+            file_path: "chapters_extra.tex".into(),
+            start_line: 1,
+            end_line: None,
+            start_column: None,
+            end_column: None,
+            quote: None,
+            content_override: None,
+            author: "User".into(),
+            author_kind: CommentAuthorKind::User,
+            body: "Unrelated note".into(),
+        },
+    )
+    .unwrap();
+
+    // Rename single file.
+    let updated_single =
+        rename_comment_file_paths(project.path(), "chapters/intro.tex", "chapters/overview.tex")
+            .unwrap();
+    assert_eq!(updated_single, 1);
+
+    // Rename directory prefix (must not touch chapters_extra.tex).
+    let updated_dir =
+        rename_comment_file_paths(project.path(), "chapters", "sections").unwrap();
+    assert_eq!(updated_dir, 2);
+
+    let all = list_comments(project.path(), None, None).unwrap();
+    let paths: Vec<_> = all.threads.iter().map(|t| t.file_path.as_str()).collect();
+    assert_eq!(
+        paths,
+        vec![
+            "chapters_extra.tex",
+            "sections/overview.tex",
+            "sections/sub/part.tex",
+        ]
+    );
+}

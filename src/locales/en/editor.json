@@ -1614,5 +1614,13 @@
       "detail": "Generate lorem ipsum placeholder text",
       "documentation": "Generates mock Latin prose of specified word count."
     }
+  },
+  "comments": {
+    "addCommentAction": "Add Review Comment",
+    "defaultAuthor": "Reviewer",
+    "statusOpen": "Open",
+    "statusResolved": "Resolved",
+    "replyCount_one": "{{count}} reply",
+    "replyCount_other": "{{count}} replies"
   }
 }

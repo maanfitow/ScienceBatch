@@ -10,10 +10,12 @@
     "tools": {
       "files": "Archivos del proyecto",
       "search": "Buscar en archivos",
+      "comments": "Comentarios de revisión",
       "git": "Control de versiones (Git)",
       "remote": "Remoto y cuentas",
       "dependencies": "Dependencias",
-      "outline": "Esquema y estructura"
+      "outline": "Esquema y estructura",
+      "terminal": "Terminal y asistentes de IA"
     },
     "contextMenu": {
       "moveToBottom": "Mover al grupo inferior",
@@ -197,6 +199,66 @@
       "copyFailed": "No se pudo copiar al portapapeles",
       "titleCopied": "Título del encabezado copiado",
       "referenceCopied": "Referencia copiada"
+    }
+  },
+  "comments": {
+    "title": "COMENTARIOS",
+    "openCountTooltip": "{{count}} hilos de revisión abiertos",
+    "addAtCursorTooltip": "Agregar comentario en el cursor",
+    "selectSourceFileToComment": "Abre un archivo fuente para agregar un comentario",
+    "refreshTooltip": "Actualizar comentarios",
+    "closePanel": "Cerrar panel de comentarios",
+    "filters": {
+      "scopeAria": "Filtrar comentarios por alcance de archivo",
+      "currentFile": "Archivo actual",
+      "allFiles": "Todos",
+      "statusAria": "Filtrar comentarios por estado",
+      "open": "Abiertos",
+      "resolved": "Resueltos",
+      "all": "Todos"
+    },
+    "composer": {
+      "newPlaceholder": "Escribe un comentario de revisión...",
+      "newAria": "Nuevo comentario de revisión",
+      "submitHint": "Ctrl/Cmd+Enter para publicar",
+      "post": "Publicar",
+      "posting": "Publicando...",
+      "replyPlaceholder": "Escribe una respuesta...",
+      "replyAria": "Responder al hilo de comentarios",
+      "reply": "Responder",
+      "replying": "Respondiendo..."
+    },
+    "empty": {
+      "noProject": "Abre una carpeta de proyecto para ver y crear comentarios de revisión.",
+      "noThreads": "Aún no hay comentarios de revisión",
+      "noThreadsHint": "Selecciona texto o ubica el cursor en un archivo fuente y presiona Ctrl+Alt+M (o clic derecho -> Agregar comentario de revisión).",
+      "filteredEmpty": "Ningún comentario coincide con los filtros actuales.",
+      "resetFilters": "Mostrar todos los comentarios"
+    },
+    "thread": {
+      "jumpTooltip": "Ir a {{file}} línea {{line}}",
+      "replyAction": "Responder",
+      "jumpAction": "Ir a línea",
+      "resolveAction": "Resolver",
+      "reopenAction": "Reabrir",
+      "deleteTooltip": "Eliminar hilo",
+      "confirmDeletePrompt": "¿Eliminar este hilo?"
+    },
+    "status": {
+      "open": "Abierto",
+      "resolved": "Resuelto"
+    },
+    "badges": {
+      "agent": "IA",
+      "agentTooltip": "Incluye un mensaje de revisión por IA",
+      "detached": "Desanclado",
+      "detachedTooltip": "No se pudo encontrar el texto anclado original tras las ediciones"
+    },
+    "message": {
+      "edited": "editado",
+      "editTooltip": "Editar mensaje",
+      "editAria": "Editar mensaje del comentario",
+      "deleteTooltip": "Eliminar mensaje"
     }
   }
 }

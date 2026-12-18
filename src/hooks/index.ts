@@ -5,3 +5,6 @@ export * from './useProject';
 export * from './useSidebar';
 export * from './useProjectResources';
 export * from './useUpdateNotifier';
+export * from './useComments';
+export * from './useTerminal';
+export * from './useAssistants';

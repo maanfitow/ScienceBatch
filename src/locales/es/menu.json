@@ -59,7 +59,10 @@
   },
   "view": {
     "toggleSidebar": "Alternar barra lateral",
+    "toggleTerminal": "Terminal y asistentes de IA",
     "searchInFiles": "Buscar en archivos",
+    "comments": "Comentarios",
+    "addComment": "Agregar comentario de revisión",
     "outline": "Esquema",
     "pdfPreview": "Vista previa PDF",
     "logsDiagnostics": "Registros y diagnósticos",
@@ -97,6 +100,7 @@
     "stopCompilation": "Detener compilación",
     "compileDocument": "Compilar documento",
     "projectResources": "Recursos del proyecto…",
+    "configureAssistants": "Configurar asistentes de IA (MCP y Skills)…",
     "activeEngineSection": "Motor de composición activo",
     "engineLatex": "LaTeX (Tectonic RAM VFS)",
     "engineTypst": "Typst (nativo en memoria Rust)"
@@ -167,7 +171,9 @@
     "wordExportUnsupportedHint": "La versión detectada de Pandoc ({{version}}) no es compatible (requiere {{minimum}}+).",
     "enableWordExportButton": "Habilitar exportación a Word…",
     "recheckPathButton": "Recomprobar PATH",
-    "recheckingPathButton": "Comprobando…"
+    "recheckingPathButton": "Comprobando…",
+    "toggleTerminalTooltip": "Alternar terminal y asistentes de IA ({{shortcut}})",
+    "toggleTerminalAria": "Alternar terminal y asistentes de IA"
   },
   "welcome": {
     "subtitle": "Entorno de composición local de alto rendimiento para <strong>LaTeX</strong> y <strong>Typst</strong>.",
@@ -308,6 +314,9 @@
       "previewZoomDescription": "Nivel de zoom inicial al abrir o restablecer la vista previa PDF.",
       "previewZoomReset": "Restablecer (100%)",
       "percentValue": "{{percent}}%",
+      "reviewAuthorName": "Nombre de autor en revisiones",
+      "reviewAuthorNameDescription": "Nombre mostrado en los nuevos comentarios y respuestas de revisión.",
+      "reviewAuthorNamePlaceholder": "Déjalo vacío para usar el nombre de usuario de Git o del sistema",
       "updatesLabel": "Actualizaciones de software",
       "updatesDescription": "Consulta GitHub Releases para verificar si hay compilaciones más recientes de ScienceBatch.",
       "updatesCurrentVersion": "Versión {{version}}",

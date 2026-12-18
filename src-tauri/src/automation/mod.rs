@@ -3,6 +3,7 @@
 
 pub mod bridge;
 pub mod bridge_client;
+mod comments;
 pub(crate) mod compiler;
 pub mod mcp;
 mod project;
@@ -286,6 +287,9 @@ impl AutomationService {
             "project.read" => project::read(&args, &context),
             "project.search" => project::search(&args, &context),
             "project.apply" => project::apply(&args, &context),
+            "comments.list" => comments::list(&args, &context),
+            "comments.add" => comments::add(&args, &context),
+            "comments.resolve" => comments::resolve(&args, &context),
             "diagnostics" => {
                 let (data, diagnostics) = project::diagnostics(&args, &context)?;
                 if diagnostics.iter().any(|d| d.severity == "error") {

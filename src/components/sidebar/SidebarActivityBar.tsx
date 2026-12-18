@@ -3,10 +3,12 @@ import { useTranslation } from 'react-i18next';
 import { 
   FolderTree, 
   Search, 
+  MessageSquareText,
   ListTree, 
   GitBranch,
   Cloud,
   PackageSearch,
+  Terminal,
   MoveUp, 
   MoveDown, 
   RotateCcw,
@@ -32,6 +34,10 @@ const TOOLS_CONFIG: Record<SidebarToolId, ToolMeta> = {
     icon: Search,
     shortcut: 'Ctrl+Shift+F',
   },
+  comments: {
+    id: 'comments',
+    icon: MessageSquareText,
+  },
   git: {
     id: 'git',
     icon: GitBranch,
@@ -50,6 +56,11 @@ const TOOLS_CONFIG: Record<SidebarToolId, ToolMeta> = {
     icon: ListTree,
     shortcut: 'Alt+7',
   },
+  terminal: {
+    id: 'terminal',
+    icon: Terminal,
+    shortcut: 'Ctrl+`',
+  },
 };
 
 interface SidebarActivityBarProps {
@@ -61,6 +72,8 @@ interface SidebarActivityBarProps {
   onMoveTool: (id: SidebarToolId, targetGroup: 'top' | 'bottom', targetIndex?: number) => void;
   onResetToDefaults: () => void;
   isOpen: boolean;
+  commentsOpenCount?: number;
+  terminalRunningCount?: number;
 }
 
 export const SidebarActivityBar: React.FC<SidebarActivityBarProps> = ({
@@ -72,6 +85,8 @@ export const SidebarActivityBar: React.FC<SidebarActivityBarProps> = ({
   onMoveTool,
   onResetToDefaults,
   isOpen,
+  commentsOpenCount = 0,
+  terminalRunningCount = 0,
 }) => {
   const { t } = useTranslation(['sidebar', 'common']);
   const [draggedTool, setDraggedTool] = useState<SidebarToolId | null>(null);
@@ -170,6 +185,14 @@ export const SidebarActivityBar: React.FC<SidebarActivityBarProps> = ({
           aria-label={label}
         >
           <Icon size={19} className="activity-bar-icon" />
+          {toolId === 'comments' && commentsOpenCount > 0 && (
+            <span className="activity-bar-badge" aria-hidden="true">
+              {commentsOpenCount > 99 ? '99+' : commentsOpenCount}
+            </span>
+          )}
+          {toolId === 'terminal' && terminalRunningCount > 0 && (
+            <span className="activity-bar-running-dot" aria-hidden="true" />
+          )}
           {isActive && <div className="activity-bar-active-indicator" />}
         </button>
       </div>
