@@ -75,7 +75,7 @@ if [ "$run_frontend" -eq 0 ] || [ "$run_rust" -eq 0 ]; then
       src/*|scripts/*|package.json|pnpm-lock.yaml|tsconfig*.json|vite.config.ts|index.html)
         run_frontend=1
         ;;
-      src-tauri/*)
+      src-tauri/*|crates/*|Cargo.toml|Cargo.lock)
         run_rust=1
         ;;
     esac
@@ -96,6 +96,7 @@ if [ "$run_frontend" -eq 1 ]; then
   node scripts/test-typst-writing-tools.mjs
   node scripts/test-pdf-rendering-helpers.mjs
   node scripts/test-editor-clipboard.mjs
+  node scripts/test-prune-rust-target.mjs
 fi
 
 if [ "$run_rust" -eq 1 ]; then
@@ -104,8 +105,9 @@ if [ "$run_rust" -eq 1 ]; then
   TAURI_CONFIG='{"bundle":{"externalBin":[]}}' cargo check --manifest-path src-tauri/Cargo.toml
   TAURI_CONFIG='{"bundle":{"externalBin":[]}}' cargo test --manifest-path src-tauri/Cargo.toml --lib
 
-  echo "[pre-push] Checking Rust target size budget (threshold: 10 GiB)..."
-  node scripts/prune-rust-target.mjs --max-gb 10
+  rust_max_gb="${SCIENCEBATCH_RUST_TARGET_MAX_GB:-8}"
+  echo "[pre-push] Checking Rust target size budget (threshold: ${rust_max_gb} GiB)..."
+  node scripts/prune-rust-target.mjs --max-gb "$rust_max_gb"
 fi
 
 echo "[pre-push] All required checks passed."

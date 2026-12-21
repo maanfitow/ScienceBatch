@@ -8,7 +8,9 @@ import { resolveEditorFontFamily } from '../../types/editor';
 import type { TerminalDockPosition, TerminalProfileId } from '../../types';
 import {
   attachTerminalInstance,
+  ensureFontsReadyAtlasSync,
   getOrCreateTerminalInstance,
+  scheduleClearAllTerminalTextureAtlases,
   TERMINAL_LINE_HEIGHT,
   type ManagedTerminalInstance,
 } from './terminalInstanceRegistry';
@@ -117,6 +119,8 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
   keymapsRef.current = settings.keymaps;
   const onDetectedProfileChangeRef = useRef(onDetectedProfileChange);
   onDetectedProfileChangeRef.current = onDetectedProfileChange;
+  const prevThemeRef = useRef(theme);
+  const prevFontKeyRef = useRef(`${resolvedFontFamily}::${resolvedFontSize}`);
 
   const scheduleFitAndResize = useRef<(immediate?: boolean) => void>(() => undefined);
 
@@ -148,13 +152,25 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
     attachTerminalInstance(instance, hostEl);
 
     const { term, fitAddon } = instance;
-    term.options.fontFamily = resolvedFontFamily;
-    term.options.fontSize = resolvedFontSize;
-    term.options.lineHeight = TERMINAL_LINE_HEIGHT;
-    term.options.letterSpacing = 0;
-    term.options.customGlyphs = true;
+    if (term.options.fontFamily !== resolvedFontFamily) {
+      term.options.fontFamily = resolvedFontFamily;
+    }
+    if (term.options.fontSize !== resolvedFontSize) {
+      term.options.fontSize = resolvedFontSize;
+    }
+    if (term.options.lineHeight !== TERMINAL_LINE_HEIGHT) {
+      term.options.lineHeight = TERMINAL_LINE_HEIGHT;
+    }
+    if (term.options.letterSpacing !== 0) {
+      term.options.letterSpacing = 0;
+    }
+    if (term.options.customGlyphs !== true) {
+      term.options.customGlyphs = true;
+    }
     term.options.theme = buildXtermTheme();
-    term.options.disableStdin = exitedRef.current;
+    if (term.options.disableStdin !== exitedRef.current) {
+      term.options.disableStdin = exitedRef.current;
+    }
 
     const runFitAndResize = () => {
       if (unmounted || instance.disposed || !instance.opened || !isVisibleRef.current) return;
@@ -222,14 +238,7 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
     });
     resizeObserver.observe(hostEl);
 
-    if (typeof document !== 'undefined' && document.fonts?.ready) {
-      void document.fonts.ready.then(() => {
-        if (!unmounted && !instance.disposed) {
-          instance.webglAddon?.clearTextureAtlas();
-          requestFitAndResize(true);
-        }
-      });
-    }
+    ensureFontsReadyAtlasSync();
 
     if (isVisibleRef.current) {
       requestFitAndResize(true);
@@ -262,15 +271,14 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
 
   // Sync theme variables when active app theme changes
   useEffect(() => {
+    if (prevThemeRef.current === theme) return;
+    prevThemeRef.current = theme;
     const instance = instanceRef.current;
     if (!instance || instance.disposed) return;
     const frameId = window.requestAnimationFrame(() => {
       if (!instance.disposed && instanceRef.current === instance) {
         instance.term.options.theme = buildXtermTheme();
-        instance.webglAddon?.clearTextureAtlas();
-        if (instance.term.rows > 0) {
-          instance.term.refresh(0, instance.term.rows - 1);
-        }
+        scheduleClearAllTerminalTextureAtlases();
       }
     });
     return () => window.cancelAnimationFrame(frameId);
@@ -278,6 +286,9 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
 
   // Sync font settings
   useEffect(() => {
+    const fontKey = `${resolvedFontFamily}::${resolvedFontSize}`;
+    if (prevFontKeyRef.current === fontKey) return;
+    prevFontKeyRef.current = fontKey;
     const instance = instanceRef.current;
     if (!instance || instance.disposed) return;
     instance.term.options.fontFamily = resolvedFontFamily;
@@ -285,7 +296,7 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
     instance.term.options.lineHeight = TERMINAL_LINE_HEIGHT;
     instance.term.options.letterSpacing = 0;
     instance.term.options.customGlyphs = true;
-    instance.webglAddon?.clearTextureAtlas();
+    scheduleClearAllTerminalTextureAtlases();
     scheduleFitAndResize.current(true);
   }, [resolvedFontFamily, resolvedFontSize]);
 

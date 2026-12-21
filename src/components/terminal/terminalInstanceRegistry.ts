@@ -54,6 +54,59 @@ export interface CreateTerminalInstanceOptions {
 const instanceRegistry = new Map<string, ManagedTerminalInstance>();
 const pendingOutputMap = new Map<string, Uint8Array[]>();
 let globalOutputUnlistenPromise: Promise<UnlistenFn> | null = null;
+let scheduledAtlasClearRafId = 0;
+let fontsReadySynced = false;
+
+/**
+ * Clears the shared xterm WebGL texture atlas and forces every open terminal
+ * instance to clear its cell model and redraw synchronously so UV coordinates
+ * never go stale across tabs.
+ */
+export function clearAllTerminalTextureAtlases(): void {
+  for (const instance of instanceRegistry.values()) {
+    if (instance.disposed || !instance.opened) continue;
+    instance.webglAddon?.clearTextureAtlas();
+    if (instance.term.rows > 0) {
+      instance.term.refresh(0, instance.term.rows - 1);
+    }
+  }
+}
+
+/**
+ * Coalesces multiple texture-atlas invalidation requests within a single frame
+ * into one synchronized clear across all live terminal instances.
+ */
+export function scheduleClearAllTerminalTextureAtlases(): void {
+  if (typeof window === 'undefined') {
+    clearAllTerminalTextureAtlases();
+    return;
+  }
+  if (scheduledAtlasClearRafId) return;
+  scheduledAtlasClearRafId = window.requestAnimationFrame(() => {
+    scheduledAtlasClearRafId = 0;
+    clearAllTerminalTextureAtlases();
+  });
+}
+
+/**
+ * Performs a single global texture-atlas refresh after web fonts finish loading
+ * so mounting additional tabs later never wipes the shared WebGL atlas.
+ */
+export function ensureFontsReadyAtlasSync(): void {
+  if (fontsReadySynced) return;
+  if (typeof document === 'undefined' || !document.fonts?.ready) {
+    fontsReadySynced = true;
+    return;
+  }
+  if (document.fonts.status === 'loaded') {
+    fontsReadySynced = true;
+    return;
+  }
+  fontsReadySynced = true;
+  void document.fonts.ready.then(() => {
+    scheduleClearAllTerminalTextureAtlases();
+  });
+}
 
 function decodeBase64ToBytes(dataB64: string): Uint8Array {
   const binary = atob(dataB64);
@@ -376,8 +429,8 @@ export function attachTerminalInstance(
         instance.term.write(chunk);
       }
     }
-  } else {
-    instance.webglAddon?.clearTextureAtlas();
+  } else if (instance.term.rows > 0) {
+    instance.term.refresh(0, instance.term.rows - 1);
   }
 }
 

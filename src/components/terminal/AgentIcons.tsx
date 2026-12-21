@@ -8,6 +8,9 @@ export interface AgentIconProps {
   className?: string;
 }
 
+const AGY_ICON_PATH =
+  'M21.751 22.607c1.34 1.005 3.35.335 1.508-1.508C17.73 15.74 18.904 1 12.037 1 5.17 1 6.342 15.74.815 21.1c-2.01 2.009.167 2.511 1.507 1.506 5.192-3.517 4.857-9.714 9.715-9.714 4.857 0 4.522 6.197 9.714 9.715z';
+
 /**
  * Renders a CSP-safe inline SVG icon for the terminal shell or AI coding assistant.
  */
@@ -17,7 +20,12 @@ export const AgentIcon: React.FC<AgentIconProps> = ({
   className,
 }) => {
   const rawId = useId();
-  const gradientId = `agy-grad-${rawId.replace(/[^a-zA-Z0-9_-]/g, '')}`;
+  const idPrefix = `agy-${rawId.replace(/[^a-zA-Z0-9_-]/g, '')}`;
+  const clipId = `${idPrefix}-clip`;
+  const baseGradId = `${idPrefix}-base`;
+  const greenGlowId = `${idPrefix}-green`;
+  const redGlowId = `${idPrefix}-red`;
+  const yellowGlowId = `${idPrefix}-yellow`;
 
   switch (profile) {
     case 'agy':
@@ -25,22 +33,41 @@ export const AgentIcon: React.FC<AgentIconProps> = ({
         <svg
           width={size}
           height={size}
-          viewBox="0 0 24 24"
+          viewBox="-1 0 26 24"
           className={className}
           aria-hidden="true"
         >
           <defs>
-            <linearGradient id={gradientId} x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stopColor="#4285F4" />
-              <stop offset="35%" stopColor="#34A853" />
-              <stop offset="70%" stopColor="#FBBC04" />
-              <stop offset="100%" stopColor="#EA4335" />
+            <clipPath id={clipId}>
+              <path d={AGY_ICON_PATH} />
+            </clipPath>
+            <linearGradient id={baseGradId} x1="50%" y1="0%" x2="50%" y2="100%">
+              <stop offset="0%" stopColor="#5CA2FF" />
+              <stop offset="45%" stopColor="#3586FF" />
+              <stop offset="100%" stopColor="#2374F5" />
             </linearGradient>
+            <radialGradient id={greenGlowId} cx="28%" cy="30%" r="36%">
+              <stop offset="0%" stopColor="#34A853" stopOpacity="0.95" />
+              <stop offset="50%" stopColor="#47BA6E" stopOpacity="0.52" />
+              <stop offset="100%" stopColor="#34A853" stopOpacity="0" />
+            </radialGradient>
+            <radialGradient id={redGlowId} cx="70%" cy="28%" r="34%">
+              <stop offset="0%" stopColor="#EA4335" stopOpacity="0.95" />
+              <stop offset="50%" stopColor="#F0584B" stopOpacity="0.5" />
+              <stop offset="100%" stopColor="#EA4335" stopOpacity="0" />
+            </radialGradient>
+            <radialGradient id={yellowGlowId} cx="46%" cy="8%" r="28%">
+              <stop offset="0%" stopColor="#FBBC04" stopOpacity="1" />
+              <stop offset="55%" stopColor="#F9AB00" stopOpacity="0.6" />
+              <stop offset="100%" stopColor="#FBBC04" stopOpacity="0" />
+            </radialGradient>
           </defs>
-          <path
-            fill={`url(#${gradientId})`}
-            d="M21.751 22.607c1.34 1.005 3.35.335 1.508-1.508C17.73 15.74 18.904 1 12.037 1 5.17 1 6.342 15.74.815 21.1c-2.01 2.009.167 2.511 1.507 1.506 5.192-3.517 4.857-9.714 9.715-9.714 4.857 0 4.522 6.197 9.714 9.715z"
-          />
+          <g clipPath={`url(#${clipId})`}>
+            <rect x="-1" y="0" width="26" height="24" fill={`url(#${baseGradId})`} />
+            <rect x="-1" y="0" width="26" height="24" fill={`url(#${greenGlowId})`} />
+            <rect x="-1" y="0" width="26" height="24" fill={`url(#${redGlowId})`} />
+            <rect x="-1" y="0" width="26" height="24" fill={`url(#${yellowGlowId})`} />
+          </g>
         </svg>
       );
 
