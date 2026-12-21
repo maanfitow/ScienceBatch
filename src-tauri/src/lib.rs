@@ -3,7 +3,7 @@ pub mod commands;
 pub mod compiler;
 pub mod export;
 
-pub use sciencebatch_core::{comments, diagnostics, ffi, fs, types};
+pub use sciencebatch_core::{comments, completion, diagnostics, ffi, fs, outline, sourcemap, types};
 
 pub use commands::compile::CompilerManager;
 pub use compiler::run_compiler_worker;
@@ -36,6 +36,11 @@ pub fn run() {
             commands::compile::compile_latex,
             commands::compile::cancel_compilation,
             commands::compile::save_pdf_to_file,
+            commands::completion::editor_complete,
+            commands::completion::editor_hover,
+            commands::completion::editor_extract_latex_macros,
+            commands::completion::editor_extract_bibtex_keys,
+            commands::completion::editor_parse_outline,
             commands::workspace::workspace_automation_ready,
             commands::workspace::workspace_automation_reply,
             commands::workspace::workspace_validate_root,

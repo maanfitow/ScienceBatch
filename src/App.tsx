@@ -18,6 +18,7 @@ import { SettingsModal, type SettingsModalTab } from './components/SettingsModal
 import { SidebarActivityBar, SidebarContentPanels } from './components/sidebar';
 import { WritingRibbon } from './components/writing/WritingRibbon';
 import { TerminalPanel, AssistantSetupModal } from './components/terminal';
+import { AppTooltipLayer } from './components/AppTooltipLayer';
 
 import { useRecentProjects, useCompiler, useExport, useProject, useProjectResources, useSidebar, useUpdateNotifier, useComments, useTerminal, useAssistants, toProjectRelativePath } from './hooks';
 import { usePandoc } from './hooks/usePandoc';
@@ -1539,8 +1540,6 @@ export const App: React.FC = () => {
           pandoc={pandoc}
           onExportDocx={handleExportDocx}
           onOpenWordExportSetup={handleOpenWordExportSetup}
-          terminalOpen={terminalVisible}
-          onToggleTerminal={handleToggleTerminal}
         />
       )}
 
@@ -1735,6 +1734,7 @@ export const App: React.FC = () => {
                 onZoomReset={compiler.handleZoomReset}
                 onFitWidth={compiler.handleFitWidth}
                 isCompiling={compiler.isCompiling}
+                compilationStatus={compiler.compilationStatus}
                 errors={compiler.errors}
                 warnings={compiler.warnings}
                 rawLog={compiler.rawLog}
@@ -1872,6 +1872,7 @@ export const App: React.FC = () => {
         onLaunchAssistant={handleLaunchAssistantFromModal}
       />
 
+      <AppTooltipLayer />
       <Toaster position="bottom-center" closeButton theme={theme === 'light' ? 'light' : 'dark'} />
     </div>
   );

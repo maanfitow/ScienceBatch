@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { 
   Play, 
@@ -17,7 +18,6 @@ import {
   Archive,
   ChevronDown,
   FileOutput,
-  Terminal,
 } from 'lucide-react';
 import { DEFAULT_KEYMAPS, formatBindingForDisplay } from '../settings/keymaps';
 import type { KeymapSettings } from '../types/settings';
@@ -49,8 +49,6 @@ interface ToolbarProps {
   pandoc?: PandocModel;
   onExportDocx?: () => void;
   onOpenWordExportSetup?: () => void;
-  terminalOpen?: boolean;
-  onToggleTerminal?: () => void;
 }
 
 export const Toolbar: React.FC<ToolbarProps> = ({
@@ -78,26 +76,65 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   pandoc,
   onExportDocx,
   onOpenWordExportSetup,
-  terminalOpen = false,
-  onToggleTerminal,
 }) => {
   const { t } = useTranslation(['menu', 'common']);
   const [isExportOpen, setIsExportOpen] = useState(false);
+  const [isCompileMenuOpen, setIsCompileMenuOpen] = useState(false);
+  const [compileMenuPos, setCompileMenuPos] = useState<{ top: number; left: number } | null>(null);
   const exportDropdownRef = useRef<HTMLDivElement>(null);
+  const compileDropdownRef = useRef<HTMLDivElement>(null);
+  const compileMenuPortalRef = useRef<HTMLDivElement>(null);
+  const compileMenuTriggerRef = useRef<HTMLButtonElement>(null);
   const compileShortcut = formatBindingForDisplay(keymaps['file.compile']);
   const saveShortcut = formatBindingForDisplay(keymaps['file.save']);
   const toggleSidebarShortcut = formatBindingForDisplay(keymaps['view.toggleSidebar']);
-  const toggleTerminalShortcut = formatBindingForDisplay(keymaps['view.toggleTerminal']);
+
+  useLayoutEffect(() => {
+    if (!isCompileMenuOpen) {
+      setCompileMenuPos(null);
+      return;
+    }
+    const updatePosition = () => {
+      const anchor = compileDropdownRef.current;
+      if (!anchor) return;
+      const rect = anchor.getBoundingClientRect();
+      const menuWidth = 280;
+      const maxLeft = Math.max(8, window.innerWidth - menuWidth - 8);
+      setCompileMenuPos({
+        top: Math.round(rect.bottom + 6),
+        left: Math.round(Math.min(Math.max(rect.left, 8), maxLeft)),
+      });
+    };
+    updatePosition();
+    window.addEventListener('resize', updatePosition);
+    window.addEventListener('scroll', updatePosition, true);
+    return () => {
+      window.removeEventListener('resize', updatePosition);
+      window.removeEventListener('scroll', updatePosition, true);
+    };
+  }, [isCompileMenuOpen]);
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
-      if (exportDropdownRef.current && !exportDropdownRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (exportDropdownRef.current && !exportDropdownRef.current.contains(target)) {
         setIsExportOpen(false);
+      }
+      const inCompileAnchor = compileDropdownRef.current?.contains(target) ?? false;
+      const inCompilePortal = compileMenuPortalRef.current?.contains(target) ?? false;
+      if (!inCompileAnchor && !inCompilePortal) {
+        setIsCompileMenuOpen(false);
       }
     };
     const handleEscape = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setIsExportOpen(false);
+        if (isCompileMenuOpen) {
+          setIsCompileMenuOpen(false);
+          compileMenuTriggerRef.current?.focus();
+        }
+        if (isExportOpen) {
+          setIsExportOpen(false);
+        }
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
@@ -106,7 +143,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
       document.removeEventListener('mousedown', handleClickOutside);
       document.removeEventListener('keydown', handleEscape);
     };
-  }, []);
+  }, [isCompileMenuOpen, isExportOpen]);
 
   const engineLabel = t(engine === 'latex' ? 'common:engines.latex' : 'common:engines.typst');
   const zoomPercent = Math.round(zoom * 100);
@@ -139,53 +176,105 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           <span className="logo-badge">Studio</span>
         </div>
 
-        {/* Primary Compile / Stop Action Button */}
-        {isCompiling ? (
-          <button
-            type="button"
-            className="btn btn-compile btn-stop"
-            onClick={onCancelCompile}
-            title={t('menu:toolbar.stopTooltip')}
-            aria-label={t('menu:toolbar.stopAria')}
+        {/* Primary Compile / Stop Split Button & Options Dropdown */}
+        <div className="compile-split-wrapper" ref={compileDropdownRef}>
+          <div
+            className={`compile-split-group${isCompiling ? ' is-compiling' : ''}${onToggleCompileOnSave ? ' has-menu' : ''}`}
           >
-            <Square size={13} fill="currentColor" className="icon-stop" />
-            <span>{t('common:actions.stop')}</span>
-          </button>
-        ) : (
-          <button
-            type="button"
-            className="btn btn-compile"
-            onClick={onCompile}
-            title={t('menu:toolbar.compileTooltip', { shortcut: compileShortcut })}
-          >
-            <Play size={16} fill="currentColor" />
-            <span>{t('common:actions.compile')}</span>
-            {compileShortcut && <kbd className="shortcut-badge">{compileShortcut}</kbd>}
-          </button>
-        )}
+            {isCompiling ? (
+              <button
+                type="button"
+                className="btn btn-compile btn-stop compile-split-primary"
+                onClick={onCancelCompile}
+                title={t('menu:toolbar.stopTooltip')}
+                aria-label={t('menu:toolbar.stopAria')}
+              >
+                <Square size={13} fill="currentColor" className="icon-stop" />
+                <span>{t('common:actions.stop')}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-compile compile-split-primary"
+                onClick={onCompile}
+                title={t('menu:toolbar.compileTooltip', { shortcut: compileShortcut })}
+              >
+                <Play size={16} fill="currentColor" />
+                <span>{t('common:actions.compile')}</span>
+                {compileShortcut && <kbd className="shortcut-badge">{compileShortcut}</kbd>}
+              </button>
+            )}
 
-        {/* Compile on Save Toggle */}
-        {onToggleCompileOnSave && (
-          <label
-            className={`toolbar-compile-on-save${compileOnSave ? ' is-active' : ''}`}
-            title={t('menu:toolbar.compileOnSaveTooltip', { shortcut: saveShortcut })}
-          >
-            <input
-              type="checkbox"
-              className="toolbar-compile-on-save-input"
-              checked={compileOnSave}
-              onChange={(event) => onToggleCompileOnSave(event.target.checked)}
-              aria-label={t('menu:toolbar.compileOnSaveAria', { shortcut: saveShortcut })}
-            />
-            <span className="toolbar-switch-track" aria-hidden="true">
-              <span className="toolbar-switch-thumb" />
-            </span>
-            <span className="toolbar-compile-on-save-label">
-              {t('menu:toolbar.compileOnSaveShortLabel')}
-            </span>
-            {saveShortcut && <kbd className="toolbar-mini-kbd">{saveShortcut}</kbd>}
-          </label>
-        )}
+            {onToggleCompileOnSave && (
+              <button
+                ref={compileMenuTriggerRef}
+                type="button"
+                className={`btn btn-compile compile-split-caret${isCompiling ? ' btn-stop' : ''}${isCompileMenuOpen ? ' is-open' : ''}${compileOnSave ? ' is-auto-save-on' : ''}`}
+                onClick={() => {
+                  const nextOpen = !isCompileMenuOpen;
+                  setIsCompileMenuOpen(nextOpen);
+                  if (nextOpen) {
+                    setIsExportOpen(false);
+                  }
+                }}
+                title={
+                  compileOnSave
+                    ? t('menu:toolbar.compileOptionsTooltipActive', { shortcut: saveShortcut })
+                    : t('menu:toolbar.compileOptionsTooltip')
+                }
+                aria-label={t('menu:toolbar.compileOptionsAria')}
+                aria-haspopup="menu"
+                aria-expanded={isCompileMenuOpen}
+                aria-controls="toolbar-compile-options-menu"
+              >
+                {compileOnSave && <span className="compile-split-status-dot" aria-hidden="true" />}
+                <ChevronDown
+                  size={13}
+                  className={`compile-split-caret-icon${isCompileMenuOpen ? ' is-open' : ''}`}
+                />
+              </button>
+            )}
+          </div>
+
+          {onToggleCompileOnSave && isCompileMenuOpen && compileMenuPos && createPortal(
+            <div
+              ref={compileMenuPortalRef}
+              id="toolbar-compile-options-menu"
+              className="toolbar-dropdown-menu compile-dropdown-menu"
+              role="menu"
+              aria-label={t('menu:toolbar.compileOptionsAria')}
+              style={{
+                top: `${compileMenuPos.top}px`,
+                left: `${compileMenuPos.left}px`,
+              }}
+            >
+              <div className="compile-dropdown-section-label">
+                {t('menu:toolbar.compileOptionsSection')}
+              </div>
+              <button
+                type="button"
+                role="menuitemcheckbox"
+                aria-checked={compileOnSave}
+                className={`toolbar-dropdown-item compile-switch-item${compileOnSave ? ' is-active' : ''}`}
+                onClick={() => onToggleCompileOnSave(!compileOnSave)}
+              >
+                <div className="toolbar-item-text">
+                  <span className="toolbar-item-title-row">
+                    <span className="toolbar-item-title">{t('menu:toolbar.compileOnSaveMenuTitle')}</span>
+                    {saveShortcut && <kbd className="toolbar-mini-kbd compile-menu-kbd">{saveShortcut}</kbd>}
+                  </span>
+                  <span className="toolbar-item-desc">
+                    {t('menu:toolbar.compileOnSaveTooltip', { shortcut: saveShortcut })}
+                  </span>
+                </div>
+                <span className="toolbar-switch-track" aria-hidden="true">
+                  <span className="toolbar-switch-thumb" />
+                </span>
+              </button>
+            </div>,
+            document.body,
+          )}
+        </div>
 
         {/* Compilation Status Indicator */}
         <div className="status-indicator">
@@ -300,6 +389,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
               const nextOpen = !isExportOpen;
               setIsExportOpen(nextOpen);
               if (nextOpen) {
+                setIsCompileMenuOpen(false);
                 void pandoc?.ensureChecked();
               }
             }}
@@ -439,20 +529,6 @@ export const Toolbar: React.FC<ToolbarProps> = ({
             </div>
           )}
         </div>
-
-        {/* Embedded Terminal & AI Assistants Toggle */}
-        {onToggleTerminal && (
-          <button
-            type="button"
-            className={`btn btn-icon ${terminalOpen ? 'btn-terminal-active' : ''}`}
-            onClick={onToggleTerminal}
-            title={t('menu:toolbar.toggleTerminalTooltip', { shortcut: toggleTerminalShortcut })}
-            aria-label={t('menu:toolbar.toggleTerminalAria')}
-            aria-pressed={terminalOpen}
-          >
-            <Terminal size={16} />
-          </button>
-        )}
       </div>
     </header>
   );

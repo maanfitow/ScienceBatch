@@ -51,6 +51,40 @@ export function getProjectCustomCommands(): Set<string> {
 }
 
 /**
+ * Registry of BibTeX citation keys extracted from project `.bib` files and open `.bib` tabs.
+ */
+let projectBibKeys = new Set<string>();
+
+export function setProjectBibKeys(keys: Set<string>): void {
+  projectBibKeys = keys;
+}
+
+export function getProjectBibKeys(): Set<string> {
+  return projectBibKeys;
+}
+
+/**
+ * Extracts citation entry keys from BibTeX source text, ignoring `@comment`,
+ * `@preamble`, and `@string` pseudo-entries.
+ */
+export function extractBibKeysFromSource(source: string): string[] {
+  const discovered = new Set<string>();
+  const bibRegex = /@([a-zA-Z]+)\s*\{\s*([^,\s}]+)/g;
+  let match: RegExpExecArray | null;
+  while ((match = bibRegex.exec(source)) !== null) {
+    const entryType = match[1]?.toLowerCase();
+    if (entryType === 'comment' || entryType === 'preamble' || entryType === 'string') {
+      continue;
+    }
+    const key = match[2]?.trim();
+    if (key) {
+      discovered.add(key);
+    }
+  }
+  return Array.from(discovered);
+}
+
+/**
  * Extracts macro names from LaTeX class (.cls), style (.sty), or source files.
  * Recognizes \newcommand, \renewcommand, \providecommand, \DeclareMathOperator,
  * \DeclareRobustCommand, LaTeX3 \(New|Renew|Provide|Declare)DocumentCommand,
@@ -59,15 +93,15 @@ export function getProjectCustomCommands(): Set<string> {
 export function extractMacrosFromSource(source: string): string[] {
   const discovered = new Set<string>();
 
-  // 1. \newcommand{\foo}, \DeclareMathOperator{\foo}, \DeclareRobustCommand{\foo}, \NewDocumentCommand{\foo}
-  const bracketRegex = /\\(?:(?:re|provide)?newcommand|DeclareMathOperator|DeclareRobustCommand|(?:New|Renew|Provide|Declare)DocumentCommand)\*?\s*\{?\\([a-zA-Z]+)\}?/g;
+  // 1. \newcommand{\foo}, \providecommand{\foo}, \DeclareMathOperator{\foo}, \DeclareRobustCommand{\foo}, \NewDocumentCommand{\foo}
+  const bracketRegex = /\\(?:(?:re)?newcommand|providecommand|DeclareMathOperator|DeclareRobustCommand|(?:New|Renew|Provide|Declare)DocumentCommand)\*?\s*\{?\\([a-zA-Z]+)\}?/g;
   let match: RegExpExecArray | null;
   while ((match = bracketRegex.exec(source)) !== null) {
     if (match[1]) discovered.add(match[1]);
   }
 
-  // 2. \def\foo, \let\foo, \newcommand\foo
-  const defRegex = /\\(?:def|let|(?:(?:re|provide)?newcommand|DeclareRobustCommand)\*?)\s*\\([a-zA-Z]+)/g;
+  // 2. \def\foo, \let\foo, \newcommand\foo, \providecommand\foo
+  const defRegex = /\\(?:def|let|(?:(?:re)?newcommand|providecommand|DeclareRobustCommand)\*?)\s*\\([a-zA-Z]+)/g;
   while ((match = defRegex.exec(source)) !== null) {
     if (match[1]) discovered.add(match[1]);
   }

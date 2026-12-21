@@ -1,6 +1,7 @@
 pub mod assistants;
 pub mod comments;
 pub mod compile;
+pub mod completion;
 pub mod export;
 pub mod files;
 pub mod fonts;

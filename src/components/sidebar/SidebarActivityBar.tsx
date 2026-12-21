@@ -182,6 +182,7 @@ export const SidebarActivityBar: React.FC<SidebarActivityBarProps> = ({
           onDragStart={(e) => handleDragStart(e, toolId)}
           onDragEnd={handleDragEnd}
           title={tooltip}
+          data-tooltip-placement="right"
           aria-label={label}
         >
           <Icon size={19} className="activity-bar-icon" />

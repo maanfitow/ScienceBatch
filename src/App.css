@@ -214,48 +214,111 @@ html, body, #root {
   margin-left: 4px;
 }
 
-.toolbar-compile-on-save {
+.compile-split-wrapper {
   position: relative;
   display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 28px;
-  padding: 0 8px;
-  border-radius: 6px;
-  border: 1px solid var(--border-color);
-  background-color: transparent;
-  color: var(--text-secondary);
-  font-size: 11.5px;
-  font-weight: 500;
-  cursor: pointer;
   flex-shrink: 0;
-  white-space: nowrap;
-  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
 }
 
-.toolbar-compile-on-save:hover {
-  background-color: var(--bg-hover);
-  border-color: var(--control-border, var(--border-color));
-  color: var(--text-primary);
+.compile-split-group {
+  display: inline-flex;
+  align-items: stretch;
+  border-radius: 6px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.16);
 }
 
-.toolbar-compile-on-save.is-active {
-  border-color: color-mix(in srgb, var(--accent-primary) 55%, var(--border-color));
-  background-color: var(--accent-glow);
-  color: var(--text-primary);
+.compile-split-primary {
+  box-shadow: none;
 }
 
-.toolbar-compile-on-save:has(:focus-visible) {
+.compile-split-group.has-menu .compile-split-primary {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.compile-split-group .compile-split-primary:hover:not(:disabled),
+.compile-split-group .compile-split-caret:hover:not(:disabled) {
+  transform: none;
+}
+
+.compile-split-caret {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  border-left: 1px solid color-mix(in srgb, var(--btn-compile-fg) 22%, transparent);
+  padding: 0 7px;
+  gap: 3px;
+  box-shadow: none;
+  position: relative;
+}
+
+.compile-split-caret:hover:not(:disabled) {
+  background: var(--btn-compile-hover);
+}
+
+.compile-split-caret:active:not(:disabled),
+.compile-split-caret.is-open {
+  background: var(--btn-compile-active);
+}
+
+.compile-split-caret.btn-stop {
+  border-left-color: color-mix(in srgb, var(--btn-stop-fg) 24%, transparent);
+}
+
+.compile-split-caret.btn-stop:hover:not(:disabled),
+.compile-split-caret.btn-stop.is-open {
+  background: var(--btn-stop-hover);
+}
+
+.compile-split-primary:focus-visible,
+.compile-split-caret:focus-visible {
   outline: 2px solid var(--border-focus);
   outline-offset: 1px;
+  z-index: 1;
 }
 
-.toolbar-compile-on-save-input {
-  position: absolute;
-  opacity: 0;
-  width: 1px;
-  height: 1px;
-  pointer-events: none;
+.compile-split-status-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background-color: currentColor;
+  opacity: 0.9;
+  flex-shrink: 0;
+}
+
+.compile-split-caret-icon {
+  transition: transform 0.16s ease;
+  flex-shrink: 0;
+}
+
+.compile-split-caret-icon.is-open {
+  transform: rotate(180deg);
+}
+
+.compile-dropdown-menu {
+  position: fixed;
+  right: auto;
+  min-width: 280px;
+  max-width: min(320px, calc(100vw - 16px));
+  z-index: 2000;
+}
+
+.compile-dropdown-section-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  padding: 4px 10px 6px;
+  letter-spacing: 0.03em;
+}
+
+.compile-switch-item {
+  gap: 12px;
+  align-items: center;
+  padding: 8px 10px;
+}
+
+.compile-switch-item:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: -1px;
 }
 
 .toolbar-switch-track {
@@ -280,18 +343,14 @@ html, body, #root {
   transition: transform 0.16s ease, background-color 0.16s ease;
 }
 
-.toolbar-compile-on-save.is-active .toolbar-switch-track {
+.compile-switch-item.is-active .toolbar-switch-track {
   background-color: var(--accent-primary);
   border-color: var(--accent-primary);
 }
 
-.toolbar-compile-on-save.is-active .toolbar-switch-thumb {
+.compile-switch-item.is-active .toolbar-switch-thumb {
   transform: translateX(10px);
   background-color: var(--accent-contrast, #111214);
-}
-
-.toolbar-compile-on-save-label {
-  line-height: 1;
 }
 
 .toolbar-mini-kbd {
@@ -306,7 +365,7 @@ html, body, #root {
   border: 1px solid var(--border-color);
 }
 
-.toolbar-compile-on-save.is-active .toolbar-mini-kbd {
+.compile-switch-item.is-active .compile-menu-kbd {
   color: var(--text-primary);
   border-color: color-mix(in srgb, var(--accent-primary) 40%, var(--border-color));
 }
@@ -387,7 +446,7 @@ html, body, #root {
 }
 
 @media (max-width: 1120px) {
-  .toolbar-mini-kbd,
+  .toolbar-mini-kbd:not(.compile-menu-kbd),
   .logo-badge {
     display: none;
   }
@@ -1092,6 +1151,23 @@ html, body, #root {
   color: var(--status-success);
 }
 
+.diag-pill-idle {
+  color: var(--text-secondary);
+}
+
+.diag-pill-idle svg {
+  color: var(--text-muted);
+}
+
+.diag-pill-compiling {
+  border-color: var(--accent-border, var(--border-color));
+  color: var(--text-primary);
+}
+
+.diag-pill-compiling svg {
+  color: var(--accent-primary);
+}
+
 .diagnostics-list {
   display: flex;
   flex-direction: column;
@@ -1255,6 +1331,20 @@ html, body, #root {
   color: var(--text-primary);
 }
 
+.diag-empty-clean p {
+  max-width: 44ch;
+  line-height: 1.5;
+}
+
+.diag-icon-muted {
+  color: var(--text-muted);
+  opacity: 0.85;
+}
+
+.diag-icon-compiling {
+  color: var(--accent-primary);
+}
+
 /* Collapsible Raw TeX Log */
 .raw-log-section {
   margin-top: 16px;
@@ -1293,7 +1383,9 @@ html, body, #root {
    ========================================================================== */
 [data-theme='light'] .diag-pill-error,
 [data-theme='light'] .diag-pill-warning,
-[data-theme='light'] .diag-pill-clean {
+[data-theme='light'] .diag-pill-clean,
+[data-theme='light'] .diag-pill-idle,
+[data-theme='light'] .diag-pill-compiling {
   font-weight: 600;
 }
 
@@ -1766,14 +1858,14 @@ html, body, #root {
   opacity: 0;
   pointer-events: none;
   transform: translateX(4px);
-  transition: opacity 0.14s ease, transform 0.14s ease;
+  transition: opacity 0.14s cubic-bezier(0.16, 1, 0.3, 1), transform 0.14s cubic-bezier(0.16, 1, 0.3, 1);
   position: absolute;
   top: -4px;
   right: calc(100% + 12px);
   width: 280px;
   z-index: 200;
   background-color: var(--menu-bg);
-  border: 1px solid var(--border-color);
+  border: 1px solid var(--menu-border, var(--border-color));
   border-radius: 8px;
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
   padding: 9px 11px;
@@ -1781,6 +1873,78 @@ html, body, #root {
   flex-direction: column;
   gap: 5px;
   text-align: left;
+}
+
+[data-theme='light'] .export-docx-hint-popover {
+  box-shadow: 0 10px 26px rgba(17, 18, 20, 0.15);
+}
+
+/* Global Unified Tooltip Layer */
+.sb-tooltip {
+  position: fixed;
+  z-index: 2500;
+  pointer-events: none;
+  max-width: min(320px, calc(100vw - 16px));
+  background-color: var(--menu-bg);
+  color: var(--text-primary);
+  border: 1px solid var(--menu-border, var(--border-color));
+  border-radius: 7px;
+  padding: 6px 9px;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.34);
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.35;
+  letter-spacing: 0.005em;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.14s cubic-bezier(0.16, 1, 0.3, 1), transform 0.14s cubic-bezier(0.16, 1, 0.3, 1), visibility 0.14s ease;
+}
+
+[data-theme='light'] .sb-tooltip {
+  box-shadow: 0 6px 18px rgba(17, 18, 20, 0.14);
+}
+
+.sb-tooltip[data-state='closed'][data-placement='bottom'] {
+  transform: translateY(-3px);
+}
+
+.sb-tooltip[data-state='closed'][data-placement='top'] {
+  transform: translateY(3px);
+}
+
+.sb-tooltip[data-state='closed'][data-placement='right'] {
+  transform: translateX(-3px);
+}
+
+.sb-tooltip[data-state='closed'][data-placement='left'] {
+  transform: translateX(3px);
+}
+
+.sb-tooltip[data-state='open'] {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(0, 0);
+}
+
+.sb-tooltip-label {
+  white-space: normal;
+  word-break: break-word;
+}
+
+.sb-tooltip-kbd {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 1.1;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background-color: var(--bg-tertiary);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-color);
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .export-docx-menu-item-wrap.is-menubar .export-docx-hint-popover {
@@ -3839,6 +4003,14 @@ html, body, #root {
 @media (prefers-reduced-motion: reduce) {
   .settings-cursor-preview-caret {
     animation: none !important;
+  }
+
+  .sb-tooltip,
+  .export-docx-hint-popover,
+  .compile-split-caret-icon,
+  .toolbar-switch-thumb {
+    transition: none !important;
+    transform: none !important;
   }
 }
 
@@ -7247,12 +7419,6 @@ html, body, #root {
   flex: 1;
   min-width: 0;
   min-height: 0;
-}
-
-.btn-terminal-active {
-  background-color: var(--accent-glow);
-  color: var(--accent-primary);
-  border-color: var(--accent-border);
 }
 
 .terminal-panel {

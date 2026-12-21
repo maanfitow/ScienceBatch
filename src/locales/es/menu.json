@@ -142,6 +142,11 @@
     "stopTooltip": "Cancelar compilación (Detener)",
     "stopAria": "Detener compilación",
     "compileTooltip": "Compilar documento ({{shortcut}})",
+    "compileOptionsAria": "Opciones de compilación",
+    "compileOptionsSection": "Opciones de compilación",
+    "compileOptionsTooltip": "Opciones de compilación",
+    "compileOptionsTooltipActive": "Opciones de compilación (Al guardar activo: {{shortcut}})",
+    "compileOnSaveMenuTitle": "Compilar al guardar",
     "compileOnSaveLabel": "Al guardar ({{shortcut}})",
     "compileOnSaveShortLabel": "Al guardar",
     "compileOnSaveTooltip": "Compilar automáticamente al guardar con {{shortcut}}",
@@ -171,9 +176,7 @@
     "wordExportUnsupportedHint": "La versión detectada de Pandoc ({{version}}) no es compatible (requiere {{minimum}}+).",
     "enableWordExportButton": "Habilitar exportación a Word…",
     "recheckPathButton": "Recomprobar PATH",
-    "recheckingPathButton": "Comprobando…",
-    "toggleTerminalTooltip": "Alternar terminal y asistentes de IA ({{shortcut}})",
-    "toggleTerminalAria": "Alternar terminal y asistentes de IA"
+    "recheckingPathButton": "Comprobando…"
   },
   "welcome": {
     "subtitle": "Entorno de composición local de alto rendimiento para <strong>LaTeX</strong> y <strong>Typst</strong>.",

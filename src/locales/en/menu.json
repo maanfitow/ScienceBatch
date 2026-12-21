@@ -142,6 +142,11 @@
     "stopTooltip": "Cancel compilation (Stop)",
     "stopAria": "Stop compilation",
     "compileTooltip": "Compile Document ({{shortcut}})",
+    "compileOptionsAria": "Compile options",
+    "compileOptionsSection": "Compile Options",
+    "compileOptionsTooltip": "Compile options",
+    "compileOptionsTooltipActive": "Compile options (On save active: {{shortcut}})",
+    "compileOnSaveMenuTitle": "Compile on save",
     "compileOnSaveLabel": "On save ({{shortcut}})",
     "compileOnSaveShortLabel": "On save",
     "compileOnSaveTooltip": "Automatically compile when saving with {{shortcut}}",
@@ -171,9 +176,7 @@
     "wordExportUnsupportedHint": "Detected Pandoc {{version}} is unsupported (requires {{minimum}}+).",
     "enableWordExportButton": "Enable Word Export…",
     "recheckPathButton": "Re-check PATH",
-    "recheckingPathButton": "Checking…",
-    "toggleTerminalTooltip": "Toggle Terminal & AI Assistants ({{shortcut}})",
-    "toggleTerminalAria": "Toggle Terminal & AI Assistants"
+    "recheckingPathButton": "Checking…"
   },
   "welcome": {
     "subtitle": "High-performance local typesetting environment for <strong>LaTeX</strong> and <strong>Typst</strong>.",

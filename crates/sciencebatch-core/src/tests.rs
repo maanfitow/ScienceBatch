@@ -648,6 +648,10 @@ fn test_ffi_capabilities_and_invalid_json_error() {
     assert_eq!(caps.typst, cfg!(feature = "typst"));
     assert_eq!(caps.latex_tectonic, cfg!(feature = "latex-tectonic"));
     assert_eq!(caps.worker_subprocess, cfg!(feature = "worker-subprocess"));
+    assert!(caps.completion);
+    assert!(caps.comments);
+    assert!(caps.sourcemap);
+    assert!(caps.outline);
 
     let caps_json = core_capabilities_json();
     let decoded: serde_json::Value = serde_json::from_str(&caps_json).unwrap();
@@ -657,6 +661,197 @@ fn test_ffi_capabilities_and_invalid_json_error() {
     let err_resp: CompileResponse = serde_json::from_str(&err_json).unwrap();
     assert!(!err_resp.success);
     assert!(!err_resp.errors.is_empty());
+}
+
+#[test]
+fn test_ffi_comments_sourcemap_and_outline_json_roundtrips() {
+    use crate::comments::{CommentAuthorKind, CommentThread, CommentThreadStatus, CommentsStore};
+    use crate::ffi::{
+        create_comment_thread_json, delete_comment_message_json, delete_comment_thread_json,
+        edit_comment_message_json, find_pdf_locations_json, find_source_location_json,
+        list_project_comments_json, parse_document_outline_json, reconcile_project_comments_json,
+        rename_comment_file_paths_json, reply_comment_thread_json, set_comment_thread_status_json,
+        FfiResult,
+    };
+    use crate::outline::OutlineResponse;
+    use crate::sourcemap::{PdfTargetBox, SourceHit};
+    use crate::types::{PdfSourceBox, PdfSourceMap, PdfSourcePage};
+
+    // Package A: Comments CRUD + reconcile + rename + invalid JSON safety
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().to_string_lossy().to_string();
+    std::fs::write(dir.path().join("main.tex"), "line 1\nTarget quote\nline 3\n").unwrap();
+
+    let invalid_res: FfiResult<CommentsStore> =
+        serde_json::from_str(&list_project_comments_json("{bad")).unwrap();
+    assert!(!invalid_res.ok);
+    assert!(invalid_res.error.unwrap().contains("comments.invalid_request"));
+
+    let created_json = create_comment_thread_json(
+        &serde_json::json!({
+            "projectRoot": root,
+            "input": {
+                "filePath": "main.tex",
+                "startLine": 2,
+                "quote": "Target quote",
+                "author": "Reviewer",
+                "authorKind": "user",
+                "body": "Initial note"
+            }
+        })
+        .to_string(),
+    );
+    let created: FfiResult<CommentThread> = serde_json::from_str(&created_json).unwrap();
+    assert!(created.ok, "{:?}", created.error);
+    let thread = created.data.unwrap();
+    let first_msg_id = thread.messages[0].id.clone();
+
+    let replied: FfiResult<CommentThread> = serde_json::from_str(&reply_comment_thread_json(
+        &serde_json::json!({
+            "projectRoot": root,
+            "threadId": thread.id,
+            "author": "Author",
+            "authorKind": CommentAuthorKind::Agent,
+            "body": "Reply text"
+        })
+        .to_string(),
+    ))
+    .unwrap();
+    assert!(replied.ok);
+    let reply_id = replied.data.unwrap().messages[1].id.clone();
+
+    let edited: FfiResult<CommentThread> = serde_json::from_str(&edit_comment_message_json(
+        &serde_json::json!({
+            "projectRoot": root,
+            "threadId": thread.id,
+            "messageId": first_msg_id,
+            "body": "Updated note"
+        })
+        .to_string(),
+    ))
+    .unwrap();
+    assert_eq!(edited.data.unwrap().messages[0].body, "Updated note");
+
+    let resolved: FfiResult<CommentThread> = serde_json::from_str(&set_comment_thread_status_json(
+        &serde_json::json!({
+            "projectRoot": root,
+            "threadId": thread.id,
+            "status": CommentThreadStatus::Resolved
+        })
+        .to_string(),
+    ))
+    .unwrap();
+    assert_eq!(resolved.data.unwrap().status, CommentThreadStatus::Resolved);
+
+    let reconciled: FfiResult<Vec<CommentThread>> =
+        serde_json::from_str(&reconcile_project_comments_json(
+            &serde_json::json!({
+                "projectRoot": root,
+                "filePath": "main.tex",
+                "content": "line 1\ninserted\nTarget quote\nline 3\n",
+                "persist": true
+            })
+            .to_string(),
+        ))
+        .unwrap();
+    assert_eq!(reconciled.data.unwrap()[0].anchor.start_line, 3);
+
+    let renamed: FfiResult<usize> = serde_json::from_str(&rename_comment_file_paths_json(
+        &serde_json::json!({
+            "projectRoot": root,
+            "oldPath": "main.tex",
+            "newPath": "chapters/main.tex"
+        })
+        .to_string(),
+    ))
+    .unwrap();
+    assert_eq!(renamed.data, Some(1));
+
+    let del_msg: FfiResult<Option<CommentThread>> =
+        serde_json::from_str(&delete_comment_message_json(
+            &serde_json::json!({
+                "projectRoot": root,
+                "threadId": thread.id,
+                "messageId": reply_id
+            })
+            .to_string(),
+        ))
+        .unwrap();
+    assert_eq!(del_msg.data.unwrap().unwrap().messages.len(), 1);
+
+    let del_thread: FfiResult<()> = serde_json::from_str(&delete_comment_thread_json(
+        &serde_json::json!({
+            "projectRoot": root,
+            "threadId": thread.id
+        })
+        .to_string(),
+    ))
+    .unwrap();
+    assert!(del_thread.ok);
+
+    // Package B: Sourcemap bidirectional FFI JSON
+    let map = PdfSourceMap {
+        files: vec!["main.typ".to_string()],
+        pages: vec![PdfSourcePage {
+            page: 1,
+            width_pt: 595.0,
+            height_pt: 842.0,
+            boxes: vec![PdfSourceBox {
+                x: 10.0,
+                y: 20.0,
+                w: 100.0,
+                h: 20.0,
+                file_idx: 0,
+                line: 7,
+                column: Some(3),
+                level: 0,
+            }],
+        }],
+    };
+    let hit: Option<SourceHit> = serde_json::from_str(&find_source_location_json(
+        &serde_json::json!({
+            "sourceMap": map,
+            "pageNum": 1,
+            "xPt": 25.0,
+            "yPt": 25.0
+        })
+        .to_string(),
+    ))
+    .unwrap();
+    assert_eq!(hit.unwrap().line, 7);
+    assert_eq!(find_source_location_json("{bad"), "null");
+
+    let boxes: Vec<PdfTargetBox> = serde_json::from_str(&find_pdf_locations_json(
+        &serde_json::json!({
+            "sourceMap": map,
+            "file": "main.typ",
+            "line": 7
+        })
+        .to_string(),
+    ))
+    .unwrap();
+    assert_eq!(boxes.len(), 1);
+    assert_eq!(find_pdf_locations_json("{bad"), "[]");
+
+    // Package C: Outline FFI JSON
+    let outline_resp: OutlineResponse = serde_json::from_str(&parse_document_outline_json(
+        &serde_json::json!({
+            "engine": "typst",
+            "source": "= Intro\n== Details\n",
+            "filePath": "main.typ",
+            "fileName": "main.typ",
+            "cursorLine": 2
+        })
+        .to_string(),
+    ))
+    .unwrap();
+    assert_eq!(outline_resp.items.len(), 2);
+    assert_eq!(outline_resp.tree.len(), 1);
+    assert_eq!(outline_resp.active_id, Some(outline_resp.items[1].id.clone()));
+
+    let invalid_outline: OutlineResponse =
+        serde_json::from_str(&parse_document_outline_json("{bad")).unwrap();
+    assert!(invalid_outline.items.is_empty());
 }
 
 #[test]

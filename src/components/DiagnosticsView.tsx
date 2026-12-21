@@ -7,11 +7,15 @@ import {
   ChevronDown, 
   ChevronRight, 
   FileText, 
-  CheckCircle2, 
-  Copy, 
-  Check, 
+  CheckCircle2,
+  CircleDashed,
+  Copy,
+  Check,
+  Loader2,
+  Play,
   RefreshCw,
-  RotateCw 
+  RotateCw,
+  ScrollText,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { DiagnosticItem } from '../types';
@@ -28,6 +32,7 @@ interface DiagnosticsViewProps {
   onDownloadAndCompile?: () => void;
   hasMissingResources?: boolean;
   isCompiling: boolean;
+  compilationStatus?: 'idle' | 'compiling' | 'success' | 'error';
   onSelectLine?: (line: number, file?: string | null) => void;
   engine?: 'latex' | 'typst';
   compileShortcut?: string;
@@ -41,6 +46,7 @@ export const DiagnosticsView: React.FC<DiagnosticsViewProps> = ({
   onDownloadAndCompile,
   hasMissingResources = false,
   isCompiling,
+  compilationStatus = 'idle',
   onSelectLine,
   engine = 'latex',
   compileShortcut = formatBindingForDisplay(DEFAULT_KEYMAPS['file.compile']),
@@ -52,6 +58,14 @@ export const DiagnosticsView: React.FC<DiagnosticsViewProps> = ({
   const [copiedCardKey, setCopiedCardKey] = useState<string | null>(null);
 
   const hasIssues = errors.length > 0 || warnings.length > 0;
+  const hasCompiledOnce =
+    compilationStatus === 'success' ||
+    compilationStatus === 'error' ||
+    hasIssues ||
+    Boolean(rawLog);
+  const isNotCompiled = !isCompiling && !hasCompiledOnce && compilationStatus === 'idle';
+  const isErrorWithoutCards = !isCompiling && !hasIssues && compilationStatus === 'error';
+  const isCleanSuccess = !isCompiling && !hasIssues && (compilationStatus === 'success' || (hasCompiledOnce && compilationStatus !== 'error'));
   const engineLabel = engine === 'typst' ? t('common:engines.typst') : t('common:engines.latex');
 
   // Copy concise formatted summary of all errors and warnings
@@ -156,10 +170,28 @@ export const DiagnosticsView: React.FC<DiagnosticsViewProps> = ({
                 : t('editor:diagnostics.warningPlural', { count: warnings.length })}
             </span>
           )}
-          {!hasIssues && (
+          {!hasIssues && isCompiling && (
+            <span className="diag-pill diag-pill-compiling">
+              <Loader2 size={14} className="animate-spin" />
+              {t('editor:diagnostics.compiling')}
+            </span>
+          )}
+          {!hasIssues && isCleanSuccess && (
             <span className="diag-pill diag-pill-clean">
               <CheckCircle2 size={14} />
               {t('editor:diagnostics.cleanCompilation')}
+            </span>
+          )}
+          {!hasIssues && isErrorWithoutCards && (
+            <span className="diag-pill diag-pill-error">
+              <AlertOctagon size={14} />
+              {t('editor:diagnostics.compilationFailed')}
+            </span>
+          )}
+          {!hasIssues && isNotCompiled && (
+            <span className="diag-pill diag-pill-idle">
+              <CircleDashed size={14} />
+              {t('editor:diagnostics.notCompiledPill')}
             </span>
           )}
         </div>
@@ -217,15 +249,28 @@ export const DiagnosticsView: React.FC<DiagnosticsViewProps> = ({
             </button>
           )}
 
-          {/* Recompile Button */}
+          {/* Compile / Recompile Button */}
           <button
             className={`btn ${engine === 'latex' && hasMissingResources && onDownloadAndCompile ? 'btn-secondary' : 'btn-compile'} btn-sm`}
             onClick={onRetryCompile}
             disabled={isCompiling}
-            title={t('editor:diagnostics.recompileTooltip', { engine: engineLabel, shortcut: compileShortcut })}
+            title={
+              isNotCompiled
+                ? t('editor:diagnostics.compileTooltip', { engine: engineLabel, shortcut: compileShortcut })
+                : t('editor:diagnostics.recompileTooltip', { engine: engineLabel, shortcut: compileShortcut })
+            }
           >
-            <RotateCw size={13} className={isCompiling ? 'animate-spin' : ''} />
-            <span>{isCompiling ? t('editor:diagnostics.compiling') : t('editor:diagnostics.recompile')}</span>
+            {isNotCompiled ? (
+              <>
+                <Play size={13} fill="currentColor" />
+                <span>{t('common:actions.compile')}</span>
+              </>
+            ) : (
+              <>
+                <RotateCw size={13} className={isCompiling ? 'animate-spin' : ''} />
+                <span>{isCompiling ? t('editor:diagnostics.compiling') : t('editor:diagnostics.recompile')}</span>
+              </>
+            )}
           </button>
         </div>
       </div>
@@ -339,12 +384,33 @@ export const DiagnosticsView: React.FC<DiagnosticsViewProps> = ({
           );
         })}
 
-        {/* Empty / Clean State */}
-        {!hasIssues && (
+        {/* Empty / Status State */}
+        {!hasIssues && isCompiling && (
+          <div className="diag-empty-clean diag-empty-compiling">
+            <Loader2 size={40} className="animate-spin diag-icon-compiling" />
+            <h3>{t('editor:diagnostics.compilingTitle')}</h3>
+            <p>{t('editor:diagnostics.compilingDescription', { engine: engineLabel })}</p>
+          </div>
+        )}
+        {!hasIssues && isCleanSuccess && (
           <div className="diag-empty-clean">
             <CheckCircle2 size={42} className="icon-success" />
             <h3>{t('editor:diagnostics.emptyTitle')}</h3>
             <p>{t('editor:diagnostics.emptyDescription')}</p>
+          </div>
+        )}
+        {!hasIssues && isErrorWithoutCards && (
+          <div className="diag-empty-clean diag-empty-error">
+            <AlertOctagon size={40} className="diag-icon-error" />
+            <h3>{t('editor:diagnostics.failedTitle')}</h3>
+            <p>{t('editor:diagnostics.failedDescription')}</p>
+          </div>
+        )}
+        {!hasIssues && isNotCompiled && (
+          <div className="diag-empty-clean diag-empty-idle">
+            <ScrollText size={40} className="diag-icon-muted" />
+            <h3>{t('editor:diagnostics.notCompiledTitle')}</h3>
+            <p>{t('editor:diagnostics.notCompiledDescription', { shortcut: compileShortcut })}</p>
           </div>
         )}
 
