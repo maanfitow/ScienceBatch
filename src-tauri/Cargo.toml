@@ -1,6 +1,6 @@
 [package]
 name = "sciencebatch"
-version = "0.8.0"
+version = "0.9.0"
 default-run = "sciencebatch"
 description = "High-performance local desktop LaTeX & Typst editor"
 authors = ["ScienceBatch Contributors"]
