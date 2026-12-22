@@ -628,6 +628,9 @@ mod tests {
         ));
         assert!(is_host_font_probe("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"));
         assert!(is_host_font_probe("/System/Library/Fonts/Helvetica.ttc"));
+        assert!(is_host_font_probe(
+            "/usr/share/fonts/type1/urw-base35/NimbusSans-Regular.t1"
+        ));
 
         assert!(!is_host_font_probe("../secret.tex"));
         assert!(!is_host_font_probe("/etc/passwd"));
@@ -692,7 +695,8 @@ fn is_host_font_probe(name: &str) -> bool {
         return false;
     }
     const FONT_EXTS: &[&str] = &[
-        ".ttf", ".otf", ".ttc", ".pfb", ".pfa", ".afm", ".woff", ".woff2", ".dfont", ".fon",
+        ".ttf", ".otf", ".ttc", ".otc", ".pfb", ".pfa", ".t1", ".afm", ".woff", ".woff2",
+        ".dfont", ".fon",
     ];
     if !FONT_EXTS.iter().any(|ext| lower.ends_with(ext)) {
         return false;

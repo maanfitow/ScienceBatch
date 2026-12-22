@@ -83,7 +83,7 @@ pub fn normalize_project_path(path: &str) -> Result<String, AutomationError> {
     Ok(parts.join("/"))
 }
 
-fn canonical_root(path: &Path) -> Result<PathBuf, AutomationError> {
+pub(super) fn canonical_root(path: &Path) -> Result<PathBuf, AutomationError> {
     let absolute = if path.is_absolute() {
         path.to_owned()
     } else {
@@ -1399,7 +1399,7 @@ fn project_and_file(
     Ok((root, path))
 }
 
-fn reject_symlink_ancestors(root: &Path, target: &Path) -> Result<(), AutomationError> {
+pub(super) fn reject_symlink_ancestors(root: &Path, target: &Path) -> Result<(), AutomationError> {
     let relative = target.strip_prefix(root).map_err(|_| {
         as_error(
             "path.outside_project",

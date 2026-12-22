@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
+import { invoke, isTauri } from '@tauri-apps/api/core';
 import { useTranslation } from 'react-i18next';
 import {
   ListTree,
@@ -160,9 +161,63 @@ export const DocumentOutlineView: React.FC<DocumentOutlineViewProps> = ({
     return activeFilePath.split(/[/\\]/).pop() || fallbackName;
   }, [activeFilePath, t]);
 
-  const outlineItems = useMemo(() => {
-    if (!activeFilePath) return [];
-    return parseDocumentOutline(engine, sourceCode, activeFilePath, activeFileName);
+  const [outlineItems, setOutlineItems] = useState<OutlineItem[]>(() =>
+    activeFilePath ? parseDocumentOutline(engine, sourceCode, activeFilePath, activeFileName) : []
+  );
+  const lastOutlineContextRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!activeFilePath) {
+      lastOutlineContextRef.current = null;
+      setOutlineItems([]);
+      return;
+    }
+
+    const contextKey = `${engine}::${activeFilePath}::${activeFileName}`;
+    const isContextSwitch = lastOutlineContextRef.current !== contextKey;
+    lastOutlineContextRef.current = contextKey;
+
+    if (!isTauri()) {
+      setOutlineItems(parseDocumentOutline(engine, sourceCode, activeFilePath, activeFileName));
+      return;
+    }
+
+    let cancelled = false;
+    const runParse = () => {
+      void invoke<{ items: OutlineItem[] }>('editor_parse_outline', {
+        request: {
+          engine,
+          source: sourceCode,
+          filePath: activeFilePath,
+          fileName: activeFileName,
+        },
+      })
+        .then((response) => {
+          if (!cancelled) {
+            setOutlineItems(response.items);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setOutlineItems(
+              parseDocumentOutline(engine, sourceCode, activeFilePath, activeFileName)
+            );
+          }
+        });
+    };
+
+    if (isContextSwitch) {
+      runParse();
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    const timerId = window.setTimeout(runParse, 60);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timerId);
+    };
   }, [engine, sourceCode, activeFilePath, activeFileName]);
 
   const treeNodes = useMemo(() => buildOutlineTree(outlineItems), [outlineItems]);

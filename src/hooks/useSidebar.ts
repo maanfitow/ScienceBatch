@@ -4,8 +4,8 @@ import { SidebarToolId, SidebarState } from '../types/sidebar';
 const STORAGE_KEY = 'sciencebatch_sidebar_state_v1';
 
 const DEFAULT_STATE: SidebarState = {
-  topTools: ['files', 'search', 'git', 'remote', 'dependencies'],
-  bottomTools: ['outline'],
+  topTools: ['files', 'search', 'comments', 'git', 'remote', 'dependencies'],
+  bottomTools: ['outline', 'terminal'],
   activeTopTool: 'files',
   activeBottomTool: null,
   panelWidth: 22,
@@ -20,7 +20,7 @@ function loadStoredState(): SidebarState {
     const parsed = JSON.parse(saved);
 
     // Validate that required tools are preserved
-    const allTools: SidebarToolId[] = ['files', 'search', 'outline', 'git', 'remote', 'dependencies'];
+    const allTools: SidebarToolId[] = ['files', 'search', 'comments', 'outline', 'terminal', 'git', 'remote', 'dependencies'];
     const loadedTop: SidebarToolId[] = Array.isArray(parsed.topTools) 
       ? parsed.topTools.filter((id: any) => allTools.includes(id)) 
       : [...DEFAULT_STATE.topTools];
@@ -28,10 +28,20 @@ function loadStoredState(): SidebarState {
       ? parsed.bottomTools.filter((id: any) => allTools.includes(id)) 
       : [...DEFAULT_STATE.bottomTools];
 
-    // Ensure all tools exist somewhere (place 'remote' right after 'git' on migration)
+    // Ensure all tools exist somewhere (place 'comments' after 'search', 'remote' after 'git', 'terminal' after 'outline' on migration)
     for (const tool of allTools) {
       if (!loadedTop.includes(tool) && !loadedBottom.includes(tool)) {
-        if (tool === 'remote') {
+        if (tool === 'comments') {
+          const searchInTop = loadedTop.indexOf('search');
+          const searchInBottom = loadedBottom.indexOf('search');
+          if (searchInTop !== -1) {
+            loadedTop.splice(searchInTop + 1, 0, 'comments');
+          } else if (searchInBottom !== -1) {
+            loadedBottom.splice(searchInBottom + 1, 0, 'comments');
+          } else {
+            loadedTop.push('comments');
+          }
+        } else if (tool === 'remote') {
           const gitInTop = loadedTop.indexOf('git');
           const gitInBottom = loadedBottom.indexOf('git');
           if (gitInTop !== -1) {
@@ -40,6 +50,13 @@ function loadStoredState(): SidebarState {
             loadedBottom.splice(gitInBottom + 1, 0, 'remote');
           } else {
             loadedTop.push('remote');
+          }
+        } else if (tool === 'terminal') {
+          const outlineInBottom = loadedBottom.indexOf('outline');
+          if (outlineInBottom !== -1) {
+            loadedBottom.splice(outlineInBottom + 1, 0, 'terminal');
+          } else {
+            loadedBottom.push('terminal');
           }
         } else {
           loadedTop.push(tool);
@@ -52,7 +69,7 @@ function loadStoredState(): SidebarState {
       bottomTools: loadedBottom,
       activeTopTool: parsed.activeTopTool && loadedTop.includes(parsed.activeTopTool) ? parsed.activeTopTool : null,
       activeBottomTool: parsed.activeBottomTool && loadedBottom.includes(parsed.activeBottomTool) ? parsed.activeBottomTool : null,
-      panelWidth: typeof parsed.panelWidth === 'number' ? Math.max(14, Math.min(45, parsed.panelWidth)) : 22,
+      panelWidth: typeof parsed.panelWidth === 'number' ? Math.max(14, Math.min(55, parsed.panelWidth)) : 22,
       splitRatio: typeof parsed.splitRatio === 'number' ? Math.max(15, Math.min(85, parsed.splitRatio)) : 50,
       isOpen: typeof parsed.isOpen === 'boolean' ? parsed.isOpen : true,
     };
@@ -119,6 +136,26 @@ export function useSidebar() {
     });
   }, []);
 
+  const openTool = useCallback((toolId: SidebarToolId) => {
+    setState((prev) => {
+      if (prev.topTools.includes(toolId)) {
+        return {
+          ...prev,
+          activeTopTool: toolId,
+          isOpen: true,
+        };
+      }
+      if (prev.bottomTools.includes(toolId)) {
+        return {
+          ...prev,
+          activeBottomTool: toolId,
+          isOpen: true,
+        };
+      }
+      return prev;
+    });
+  }, []);
+
   // Close a specific panel (top or bottom slot)
   const closeTool = useCallback((slot: 'top' | 'bottom') => {
     setState((prev) => {
@@ -137,6 +174,29 @@ export function useSidebar() {
           isOpen: remaining ? prev.isOpen : false,
         };
       }
+    });
+  }, []);
+
+  // Close a specific tool by ID regardless of which slot holds it
+  const closeToolById = useCallback((toolId: SidebarToolId) => {
+    setState((prev) => {
+      if (prev.activeTopTool === toolId) {
+        const remaining = prev.activeBottomTool !== null;
+        return {
+          ...prev,
+          activeTopTool: null,
+          isOpen: remaining ? prev.isOpen : false,
+        };
+      }
+      if (prev.activeBottomTool === toolId) {
+        const remaining = prev.activeTopTool !== null;
+        return {
+          ...prev,
+          activeBottomTool: null,
+          isOpen: remaining ? prev.isOpen : false,
+        };
+      }
+      return prev;
     });
   }, []);
 
@@ -227,7 +287,9 @@ export function useSidebar() {
   return {
     state,
     toggleTool,
+    openTool,
     closeTool,
+    closeToolById,
     moveTool,
     toggleSidebar,
     setPanelWidth,

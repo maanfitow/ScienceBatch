@@ -253,6 +253,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [keymapSearch, setKeymapSearch] = useState('');
   const [recordingActionId, setRecordingActionId] = useState<KeymapActionId | null>(null);
   const [showModifierHint, setShowModifierHint] = useState(false);
+  const [reviewAuthorInput, setReviewAuthorInput] = useState<string>(
+    () => settings.general.reviewAuthorName,
+  );
 
   // JSON tab state
   const [rawJson, setRawJson] = useState<string>(() => serializeAppSettings(settings));
@@ -322,8 +325,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }
   }, [isOpen, activeTab]);
 
-  // Keep raw JSON editor synchronized when not actively edited by the user.
+  // Sync raw JSON editor & local reviewAuthorInput when settings update externally.
   useEffect(() => {
+    setReviewAuthorInput(settings.general.reviewAuthorName);
     if (isOpen && !isJsonDirty) {
       setRawJson(serializeAppSettings(settings));
     }
@@ -899,6 +903,43 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       {t('menu:settings.general.previewZoomReset')}
                     </button>
                   </div>
+                </section>
+
+                {/* Review Author Name */}
+                <section className="settings-section-block">
+                  <div className="settings-section-heading">
+                    <label htmlFor="settings-review-author-input">
+                      {t('menu:settings.general.reviewAuthorName')}
+                    </label>
+                    <p>{t('menu:settings.general.reviewAuthorNameDescription')}</p>
+                  </div>
+                  <input
+                    id="settings-review-author-input"
+                    type="text"
+                    className="modal-input settings-text-input"
+                    maxLength={80}
+                    value={reviewAuthorInput}
+                    placeholder={t('menu:settings.general.reviewAuthorNamePlaceholder')}
+                    onChange={(event) => {
+                      const nextValue = event.target.value;
+                      setReviewAuthorInput(nextValue);
+                      if (nextValue === nextValue.trim()) {
+                        updateGeneral({ reviewAuthorName: nextValue });
+                      }
+                    }}
+                    onBlur={() => {
+                      const normalized = reviewAuthorInput.trim().slice(0, 80);
+                      setReviewAuthorInput(normalized);
+                      if (normalized !== settings.general.reviewAuthorName) {
+                        updateGeneral({ reviewAuthorName: normalized });
+                      }
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') {
+                        event.currentTarget.blur();
+                      }
+                    }}
+                  />
                 </section>
 
                 {/* Software Updates */}

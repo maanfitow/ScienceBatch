@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels';
 import { useHotkeys } from 'react-hotkeys-hook';
@@ -17,15 +17,18 @@ import { UpdateModal } from './components/UpdateModal';
 import { SettingsModal, type SettingsModalTab } from './components/SettingsModal';
 import { SidebarActivityBar, SidebarContentPanels } from './components/sidebar';
 import { WritingRibbon } from './components/writing/WritingRibbon';
+import { TerminalPanel, AssistantSetupModal } from './components/terminal';
+import { AppTooltipLayer } from './components/AppTooltipLayer';
 
-import { useRecentProjects, useCompiler, useExport, useProject, useProjectResources, useSidebar, useUpdateNotifier } from './hooks';
+import { useRecentProjects, useCompiler, useExport, useProject, useProjectResources, useSidebar, useUpdateNotifier, useComments, useTerminal, useAssistants, toProjectRelativePath } from './hooks';
 import { usePandoc } from './hooks/usePandoc';
 import { useGitOperation } from './hooks/useGitOperation';
 import { useWorkspaceAutomation } from './hooks/useWorkspaceAutomation';
 import { useTheme } from './themes/ThemeContext';
 import { useSettings } from './settings/SettingsContext';
 import { matchesKeymapEvent, toHotkeySpec } from './settings/keymaps';
-import { ViewMode } from './types';
+import { ViewMode, type AssistantId, type CommentThread } from './types';
+import type { SidebarToolId } from './types/sidebar';
 import {
   DEFAULT_UI_ZOOM_PERCENT,
   UI_ZOOM_STEP,
@@ -82,10 +85,16 @@ const isRecordingKeymap = (): boolean =>
 const isTargetInMonaco = (target: EventTarget | null): boolean =>
   target instanceof Element && Boolean(target.closest('.monaco-editor'));
 
+const isTargetInTerminal = (target: EventTarget | null): boolean =>
+  target instanceof Element && Boolean(target.closest('.xterm, .terminal-panel-input'));
+
 const isNonMonacoFormTag = (target: EventTarget | null): boolean =>
   target instanceof Element
   && !target.closest('.monaco-editor')
   && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName);
+
+const isInCommentComposer = (target: EventTarget | null): boolean =>
+  target instanceof Element && Boolean(target.closest('.comments-composer-input'));
 
 const hasHotkeySpec = (spec: string | string[]): boolean =>
   Array.isArray(spec) ? spec.length > 0 : spec.trim().length > 0;
@@ -162,7 +171,7 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     const preventNativeContextMenu = (event: MouseEvent) => {
-      if ((event.target as Element | null)?.closest('.monaco-editor')) return;
+      if ((event.target as Element | null)?.closest('.monaco-editor, .xterm')) return;
       event.preventDefault();
     };
     window.addEventListener('contextmenu', preventNativeContextMenu, true);
@@ -195,6 +204,168 @@ export const App: React.FC = () => {
   });
   const projectRef = React.useRef(project);
   projectRef.current = project;
+  const comments = useComments({
+    projectRoot: project.projectRoot,
+    configuredAuthor: settings.general.reviewAuthorName,
+  });
+  const terminal = useTerminal({ projectRoot: project.projectRoot });
+  const assistants = useAssistants({ projectRoot: project.projectRoot });
+  const [isAssistantSetupOpen, setIsAssistantSetupOpen] = useState(false);
+  const [assistantSetupInitialId, setAssistantSetupInitialId] = useState<AssistantId | undefined>(undefined);
+
+  const isTerminalInSidebar = Boolean(
+    project.projectRoot &&
+    terminal.layout.dock === 'left' &&
+    sidebar.state.isOpen &&
+    (sidebar.state.activeTopTool === 'terminal' || sidebar.state.activeBottomTool === 'terminal'),
+  );
+  const isTerminalBottom = Boolean(
+    terminal.layout.isOpen && (terminal.layout.dock === 'bottom' || !project.projectRoot),
+  );
+  const terminalVisible = viewMode === 'editor' && (isTerminalBottom || isTerminalInSidebar);
+
+  // Ensure terminal never stays active in Left Sidebar when docked at Bottom
+  useEffect(() => {
+    if (
+      terminal.layout.dock === 'bottom' &&
+      (sidebar.state.activeTopTool === 'terminal' || sidebar.state.activeBottomTool === 'terminal')
+    ) {
+      sidebar.closeToolById('terminal');
+    }
+  }, [
+    terminal.layout.dock,
+    sidebar.state.activeTopTool,
+    sidebar.state.activeBottomTool,
+    sidebar.closeToolById,
+  ]);
+
+  // Auto-spawn a shell session when the terminal becomes visible with no sessions
+  useEffect(() => {
+    if (terminalVisible && terminal.sessions.length === 0) {
+      terminal.ensureShellIfEmpty();
+    }
+  }, [terminalVisible, terminal.sessions.length, terminal.ensureShellIfEmpty]);
+
+  const handleOpenAssistantSetup = useCallback((assistantId?: AssistantId) => {
+    setAssistantSetupInitialId(assistantId);
+    setIsAssistantSetupOpen(true);
+  }, []);
+
+  const ensureComfortableTerminalSidebarWidth = useCallback(() => {
+    if (sidebar.state.panelWidth < 26) {
+      sidebar.setPanelWidth(28);
+    }
+  }, [sidebar.state.panelWidth, sidebar.setPanelWidth]);
+
+  const handleActivityBarToggleTool = useCallback(
+    (toolId: SidebarToolId) => {
+      if (toolId === 'terminal') {
+        if (terminal.layout.dock === 'bottom') {
+          terminal.closePanel();
+          terminal.setDock('left');
+          ensureComfortableTerminalSidebarWidth();
+          sidebar.openTool('terminal');
+          terminal.ensureShellIfEmpty();
+        } else {
+          const currentlyVisible =
+            sidebar.state.isOpen &&
+            (sidebar.state.activeTopTool === 'terminal' ||
+              sidebar.state.activeBottomTool === 'terminal');
+          sidebar.toggleTool('terminal');
+          if (!currentlyVisible) {
+            ensureComfortableTerminalSidebarWidth();
+            terminal.ensureShellIfEmpty();
+          }
+        }
+        return;
+      }
+      sidebar.toggleTool(toolId);
+    },
+    [
+      terminal.layout.dock,
+      terminal.closePanel,
+      terminal.setDock,
+      terminal.ensureShellIfEmpty,
+      ensureComfortableTerminalSidebarWidth,
+      sidebar.openTool,
+      sidebar.toggleTool,
+      sidebar.state.isOpen,
+      sidebar.state.activeTopTool,
+      sidebar.state.activeBottomTool,
+    ],
+  );
+
+  const handleToggleTerminal = useCallback(() => {
+    if (viewMode !== 'editor') return;
+    if (terminal.layout.dock === 'left' && projectRef.current.projectRoot) {
+      const currentlyVisible =
+        sidebar.state.isOpen &&
+        (sidebar.state.activeTopTool === 'terminal' ||
+          sidebar.state.activeBottomTool === 'terminal');
+      sidebar.toggleTool('terminal');
+      if (!currentlyVisible) {
+        ensureComfortableTerminalSidebarWidth();
+        terminal.ensureShellIfEmpty();
+      }
+    } else {
+      terminal.togglePanel();
+    }
+  }, [
+    viewMode,
+    terminal.layout.dock,
+    terminal.ensureShellIfEmpty,
+    terminal.togglePanel,
+    ensureComfortableTerminalSidebarWidth,
+    sidebar.state.isOpen,
+    sidebar.state.activeTopTool,
+    sidebar.state.activeBottomTool,
+    sidebar.toggleTool,
+  ]);
+  const handleToggleTerminalRef = React.useRef(handleToggleTerminal);
+  handleToggleTerminalRef.current = handleToggleTerminal;
+
+  const handleToggleTerminalDock = useCallback(() => {
+    if (terminal.layout.dock === 'left') {
+      sidebar.closeToolById('terminal');
+      terminal.setDock('bottom');
+      terminal.openPanel();
+    } else {
+      terminal.closePanel();
+      terminal.setDock('left');
+      if (projectRef.current.projectRoot) {
+        ensureComfortableTerminalSidebarWidth();
+        sidebar.openTool('terminal');
+        terminal.ensureShellIfEmpty();
+      } else {
+        terminal.openPanel();
+      }
+    }
+  }, [
+    terminal.layout.dock,
+    terminal.setDock,
+    terminal.openPanel,
+    terminal.closePanel,
+    terminal.ensureShellIfEmpty,
+    ensureComfortableTerminalSidebarWidth,
+    sidebar.closeToolById,
+    sidebar.openTool,
+  ]);
+
+  const handleLaunchAssistantFromModal = useCallback(
+    (assistantId: AssistantId) => {
+      setIsAssistantSetupOpen(false);
+      if (terminal.layout.dock === 'left' && projectRef.current.projectRoot) {
+        terminal.closePanel();
+        sidebar.openTool('terminal');
+        void terminal.spawnSession(assistantId, { activatePanel: false });
+      } else {
+        void terminal.spawnSession(assistantId, { activatePanel: true });
+      }
+    },
+    [terminal.layout.dock, terminal.closePanel, terminal.spawnSession, sidebar.openTool],
+  );
+  const commentsRef = React.useRef(comments);
+  commentsRef.current = comments;
   const compilerRef = React.useRef(compiler);
   compilerRef.current = compiler;
   const workspaceSnapshot = captureProjectSnapshot(project);
@@ -694,6 +865,41 @@ export const App: React.FC = () => {
     setWritingEditorState(state);
   }, []);
   const activeWorkspaceTab = project.tabs.find(tab => tab.id === project.activeTabId) ?? null;
+  const activeRelativeFilePath = useMemo(
+    () => toProjectRelativePath(project.projectRoot, project.activeFilePath),
+    [project.projectRoot, project.activeFilePath],
+  );
+  const activeFileComments = useMemo(
+    () => comments.threadsForFile(activeRelativeFilePath),
+    [comments.threadsForFile, activeRelativeFilePath],
+  );
+  const hasActiveFileComments = activeFileComments.length > 0;
+  const hasActiveSourceEditor = viewMode === 'editor' && activeWorkspaceTab?.kind === 'source';
+
+  useEffect(() => {
+    if (
+      viewMode !== 'editor' ||
+      !project.projectRoot ||
+      !activeRelativeFilePath ||
+      !hasActiveFileComments ||
+      activeWorkspaceTab?.kind !== 'source'
+    ) {
+      return;
+    }
+    const contentToReconcile = project.sourceCode;
+    const targetRelPath = activeRelativeFilePath;
+    const timer = window.setTimeout(() => {
+      void commentsRef.current.reconcileFile(targetRelPath, contentToReconcile, false);
+    }, 450);
+    return () => window.clearTimeout(timer);
+  }, [
+    viewMode,
+    project.projectRoot,
+    activeRelativeFilePath,
+    project.sourceCode,
+    hasActiveFileComments,
+    activeWorkspaceTab?.kind,
+  ]);
   const isScratchpad = !project.projectRoot && activeWorkspaceTab?.kind === 'source' && activeWorkspaceTab.path === null;
   const isConfiguredMainFile = Boolean(
     project.projectRoot
@@ -741,8 +947,15 @@ export const App: React.FC = () => {
     void compileLiveWorkspace();
   }, [compileLiveWorkspace]);
 
-  const handleSaveCurrent = useCallback(() => {
-    void project.saveFile({ compileAfterSave: settings.editor.compileOnSave });
+  const handleSaveCurrent = useCallback(async () => {
+    const currentRoot = projectRef.current.projectRoot;
+    const currentActive = projectRef.current.activeFilePath;
+    const currentCode = projectRef.current.sourceCode;
+    await project.saveFile({ compileAfterSave: settings.editor.compileOnSave });
+    const relPath = toProjectRelativePath(currentRoot, currentActive);
+    if (relPath && commentsRef.current.threadsForFile(relPath).length > 0) {
+      void commentsRef.current.reconcileFile(relPath, currentCode, true);
+    }
   }, [project.saveFile, settings.editor.compileOnSave]);
 
   const handleToggleCompileOnSave = useCallback((enabled: boolean) => {
@@ -754,7 +967,7 @@ export const App: React.FC = () => {
   useHotkeys(
     compileHotkey,
     (e) => {
-      if (isRecordingKeymap() || isTargetInMonaco(e.target) || e.repeat) return;
+      if (isRecordingKeymap() || isTargetInMonaco(e.target) || isTargetInTerminal(e.target) || isInCommentComposer(e.target) || e.repeat) return;
       e.preventDefault();
       if (viewMode === 'editor') handleCompileCurrent();
     },
@@ -766,9 +979,9 @@ export const App: React.FC = () => {
   useHotkeys(
     saveHotkey,
     (e) => {
-      if (isRecordingKeymap() || isTargetInMonaco(e.target) || e.repeat) return;
+      if (isRecordingKeymap() || isTargetInMonaco(e.target) || isTargetInTerminal(e.target) || e.repeat) return;
       e.preventDefault();
-      if (viewMode === 'editor') handleSaveCurrent();
+      if (viewMode === 'editor') void handleSaveCurrent();
     },
     { enabled: hasHotkeySpec(saveHotkey), enableOnFormTags: true, enableOnContentEditable: true },
     [handleSaveCurrent, viewMode],
@@ -778,7 +991,7 @@ export const App: React.FC = () => {
   useHotkeys(
     closeTabHotkey,
     (e) => {
-      if (isRecordingKeymap() || isTargetInMonaco(e.target) || e.repeat) return;
+      if (isRecordingKeymap() || isTargetInMonaco(e.target) || isTargetInTerminal(e.target) || e.repeat) return;
       e.preventDefault();
       if (viewMode === 'editor') void project.closeTabs(false);
     },
@@ -790,7 +1003,7 @@ export const App: React.FC = () => {
   useHotkeys(
     closeAllUnpinnedHotkey,
     (e) => {
-      if (isRecordingKeymap() || isTargetInMonaco(e.target) || e.repeat) return;
+      if (isRecordingKeymap() || isTargetInMonaco(e.target) || isTargetInTerminal(e.target) || e.repeat) return;
       e.preventDefault();
       if (viewMode === 'editor') void project.closeTabs(true);
     },
@@ -802,7 +1015,7 @@ export const App: React.FC = () => {
   useHotkeys(
     toggleSidebarHotkey,
     (e) => {
-      if (isRecordingKeymap() || isTargetInMonaco(e.target) || e.repeat) return;
+      if (isRecordingKeymap() || isTargetInMonaco(e.target) || isTargetInTerminal(e.target) || e.repeat) return;
       e.preventDefault();
       if (viewMode === 'editor') sidebar.toggleSidebar();
     },
@@ -810,11 +1023,23 @@ export const App: React.FC = () => {
     [viewMode, sidebar.toggleSidebar],
   );
 
+  const toggleTerminalHotkey = toHotkeySpec(settings.keymaps['view.toggleTerminal']);
+  useHotkeys(
+    toggleTerminalHotkey,
+    (e) => {
+      if (isRecordingKeymap() || isTargetInMonaco(e.target) || e.repeat) return;
+      e.preventDefault();
+      handleToggleTerminal();
+    },
+    { enabled: hasHotkeySpec(toggleTerminalHotkey), enableOnFormTags: true, enableOnContentEditable: true },
+    [handleToggleTerminal],
+  );
+
   const searchInFilesHotkey = toHotkeySpec(settings.keymaps['view.searchInFiles']);
   useHotkeys(
     searchInFilesHotkey,
     (e) => {
-      if (isRecordingKeymap() || isTargetInMonaco(e.target) || e.repeat) return;
+      if (isRecordingKeymap() || isTargetInMonaco(e.target) || isTargetInTerminal(e.target) || e.repeat) return;
       e.preventDefault();
       if (viewMode === 'editor') {
         sidebar.toggleTool('search');
@@ -828,7 +1053,7 @@ export const App: React.FC = () => {
   useHotkeys(
     focusFilesHotkey,
     (e) => {
-      if (isRecordingKeymap() || isTargetInMonaco(e.target) || e.repeat) return;
+      if (isRecordingKeymap() || isTargetInMonaco(e.target) || isTargetInTerminal(e.target) || e.repeat) return;
       e.preventDefault();
       if (viewMode === 'editor') {
         sidebar.toggleTool('files');
@@ -842,7 +1067,7 @@ export const App: React.FC = () => {
   useHotkeys(
     focusOutlineHotkey,
     (e) => {
-      if (isRecordingKeymap() || isTargetInMonaco(e.target) || e.repeat) return;
+      if (isRecordingKeymap() || isTargetInMonaco(e.target) || isTargetInTerminal(e.target) || e.repeat) return;
       e.preventDefault();
       if (viewMode === 'editor') {
         sidebar.toggleTool('outline');
@@ -856,12 +1081,26 @@ export const App: React.FC = () => {
   useHotkeys(
     openSettingsHotkey,
     (e) => {
-      if (isRecordingKeymap() || isTargetInMonaco(e.target) || e.repeat) return;
+      if (isRecordingKeymap() || isTargetInMonaco(e.target) || isTargetInTerminal(e.target) || e.repeat) return;
       e.preventDefault();
       openSettingsModal('general');
     },
     { enabled: hasHotkeySpec(openSettingsHotkey), enableOnFormTags: true, enableOnContentEditable: true },
     [openSettingsModal],
+  );
+
+  const addCommentHotkey = toHotkeySpec(settings.keymaps['review.addComment']);
+  useHotkeys(
+    addCommentHotkey,
+    (e) => {
+      if (isRecordingKeymap() || isTargetInMonaco(e.target) || isTargetInTerminal(e.target) || isInCommentComposer(e.target) || e.repeat) return;
+      e.preventDefault();
+      if (viewMode === 'editor' && project.projectRoot && activeWorkspaceTab?.kind === 'source') {
+        window.dispatchEvent(new CustomEvent('sciencebatch:request-add-comment'));
+      }
+    },
+    { enabled: hasHotkeySpec(addCommentHotkey), enableOnFormTags: true, enableOnContentEditable: true },
+    [viewMode, project.projectRoot, activeWorkspaceTab?.kind],
   );
 
   // Listen to IDE commands dispatched from inside Monaco Editor
@@ -870,10 +1109,13 @@ export const App: React.FC = () => {
       if (viewMode === 'editor') handleCompileCurrent();
     };
     const handleSaveDocument = () => {
-      if (viewMode === 'editor') handleSaveCurrent();
+      if (viewMode === 'editor') void handleSaveCurrent();
     };
     const handleToggleSidebar = () => {
       if (viewMode === 'editor') sidebar.toggleSidebar();
+    };
+    const handleToggleTerminalEvent = () => {
+      handleToggleTerminalRef.current();
     };
     const handleOpenSearch = () => {
       if (viewMode === 'editor') sidebar.toggleTool('search');
@@ -897,6 +1139,7 @@ export const App: React.FC = () => {
     window.addEventListener('sciencebatch:compile-document', handleCompileDocument);
     window.addEventListener('sciencebatch:save-document', handleSaveDocument);
     window.addEventListener('sciencebatch:toggle-sidebar', handleToggleSidebar);
+    window.addEventListener('sciencebatch:toggle-terminal', handleToggleTerminalEvent);
     window.addEventListener('sciencebatch:open-search', handleOpenSearch);
     window.addEventListener('sciencebatch:open-files', handleOpenFiles);
     window.addEventListener('sciencebatch:open-outline', handleOpenOutline);
@@ -908,6 +1151,7 @@ export const App: React.FC = () => {
       window.removeEventListener('sciencebatch:compile-document', handleCompileDocument);
       window.removeEventListener('sciencebatch:save-document', handleSaveDocument);
       window.removeEventListener('sciencebatch:toggle-sidebar', handleToggleSidebar);
+      window.removeEventListener('sciencebatch:toggle-terminal', handleToggleTerminalEvent);
       window.removeEventListener('sciencebatch:open-search', handleOpenSearch);
       window.removeEventListener('sciencebatch:open-files', handleOpenFiles);
       window.removeEventListener('sciencebatch:open-outline', handleOpenOutline);
@@ -929,7 +1173,7 @@ export const App: React.FC = () => {
   useHotkeys(
     newProjectHotkey,
     (e) => {
-      if (isRecordingKeymap() || isNonMonacoFormTag(e.target) || e.repeat) return;
+      if (isRecordingKeymap() || isTargetInTerminal(e.target) || isNonMonacoFormTag(e.target) || e.repeat) return;
       e.preventDefault();
       if (cloneInProgressRef.current) return;
       setNewProjectModalInitialTab('create');
@@ -949,7 +1193,7 @@ export const App: React.FC = () => {
   useHotkeys(
     importZipHotkey,
     (e) => {
-      if (isRecordingKeymap() || isNonMonacoFormTag(e.target) || e.repeat) return;
+      if (isRecordingKeymap() || isTargetInTerminal(e.target) || isNonMonacoFormTag(e.target) || e.repeat) return;
       e.preventDefault();
       openImportZipModal();
     },
@@ -961,7 +1205,7 @@ export const App: React.FC = () => {
   useHotkeys(
     openFolderHotkey,
     (e) => {
-      if (isRecordingKeymap() || isNonMonacoFormTag(e.target) || e.repeat) return;
+      if (isRecordingKeymap() || isTargetInTerminal(e.target) || isNonMonacoFormTag(e.target) || e.repeat) return;
       e.preventDefault();
       void openProjectFolder();
     },
@@ -973,6 +1217,7 @@ export const App: React.FC = () => {
   useEffect(() => {
     const handleZoomKeyDown = (e: KeyboardEvent) => {
       if (isRecordingKeymap() || e.repeat) return;
+      if (isTargetInTerminal(e.target)) return;
 
       if (matchesKeymapEvent(e, settings.keymaps['view.uiZoomIn'])) {
         e.preventDefault();
@@ -1150,6 +1395,54 @@ export const App: React.FC = () => {
     }
   }, [openSettingsModal, projectResources, viewMode]);
 
+  const handleRequestAddCommentFromEditor = useCallback((draft: {
+    startLine: number;
+    endLine: number;
+    startColumn?: number;
+    endColumn?: number;
+    quote: string;
+  }) => {
+    const relPath = toProjectRelativePath(projectRef.current.projectRoot, projectRef.current.activeFilePath);
+    if (!relPath) return;
+    sidebar.openTool('comments');
+    comments.openNewCommentDraft({
+      filePath: relPath,
+      startLine: draft.startLine,
+      endLine: draft.endLine,
+      startColumn: draft.startColumn,
+      endColumn: draft.endColumn,
+      quote: draft.quote,
+    });
+  }, [comments.openNewCommentDraft, sidebar.openTool]);
+
+  const handleSelectCommentThreadFromEditor = useCallback((threadId: string) => {
+    sidebar.openTool('comments');
+    comments.setActiveThreadId(threadId);
+  }, [comments.setActiveThreadId, sidebar.openTool]);
+
+  const handleJumpToCommentThread = useCallback((thread: CommentThread) => {
+    comments.setActiveThreadId(thread.id);
+    void handleSelectLine(thread.anchor.startLine, thread.filePath, thread.anchor.startColumn);
+  }, [comments.setActiveThreadId, handleSelectLine]);
+
+  const handleRequestAddCommentFromUi = useCallback(() => {
+    if (viewMode !== 'editor' || !projectRef.current.projectRoot) return;
+    window.dispatchEvent(new CustomEvent('sciencebatch:request-add-comment'));
+  }, [viewMode]);
+
+  const handleRenamePath = useCallback(async (oldPath: string, newName: string) => {
+    const renamed = await project.renamePath(oldPath, newName);
+    if (renamed) {
+      void commentsRef.current.refreshComments();
+    }
+    return renamed;
+  }, [project.renamePath]);
+
+  const handleRefreshFiles = useCallback(async () => {
+    await project.refreshFiles();
+    void commentsRef.current.refreshComments();
+  }, [project.refreshFiles]);
+
   return (
     <div className="app-layout">
       {/* Top Desktop Menu Bar */}
@@ -1164,7 +1457,7 @@ export const App: React.FC = () => {
         onCloneRepository={() => {
           if (!cloneInProgressRef.current) setIsCloneRepositoryModalOpen(true);
         }}
-        onSaveFile={handleSaveCurrent}
+        onSaveFile={() => { void handleSaveCurrent(); }}
         compileOnSave={settings.editor.compileOnSave}
         onImportFiles={() => { void project.importFiles(); }}
         onExportPdf={() => exportService.downloadPdf(compiler.pdfBytes, project.projectName, project.projectRoot)}
@@ -1181,6 +1474,8 @@ export const App: React.FC = () => {
         sidebarOpen={sidebar.state.isOpen}
         onToggleSidebar={sidebar.toggleSidebar}
         onToggleSearch={() => sidebar.toggleTool('search')}
+        onToggleComments={() => sidebar.toggleTool('comments')}
+        onAddComment={handleRequestAddCommentFromUi}
         onToggleOutline={() => sidebar.toggleTool('outline')}
         engine={project.engine}
         onSwitchEngine={project.switchEngine}
@@ -1201,7 +1496,7 @@ export const App: React.FC = () => {
         hasOpenProject={viewMode === 'editor'}
         hasProjectFolder={project.projectRoot !== null}
         hasPdf={compiler.pdfBytes !== null && compiler.pdfBytes.length > 0}
-        hasActiveSourceEditor={viewMode === 'editor' && activeWorkspaceTab?.kind === 'source'}
+        hasActiveSourceEditor={hasActiveSourceEditor}
         onUndo={() => automationEditorBridgeRef.current?.undo()}
         onRedo={() => automationEditorBridgeRef.current?.redo()}
         onFindReplace={() => window.dispatchEvent(new CustomEvent('sciencebatch:open-find-replace'))}
@@ -1213,6 +1508,9 @@ export const App: React.FC = () => {
         pandoc={pandoc}
         onExportDocx={handleExportDocx}
         onOpenWordExportSetup={handleOpenWordExportSetup}
+        terminalOpen={terminalVisible}
+        onToggleTerminal={handleToggleTerminal}
+        onOpenAssistantWizard={() => handleOpenAssistantSetup()}
       />
 
       {/* Main Workspace Toolbar (Shown only in editor mode) */}
@@ -1269,30 +1567,38 @@ export const App: React.FC = () => {
           onOpenRecentProject={(path) => openProjectFolder(path)}
           onRemoveRecentProject={removeRecentProject}
         />
-      ) : (
-        <main className="workspace-container">
-          {/* Workspace Left Activity Icon Bar */}
-          {project.projectRoot && (
-            <SidebarActivityBar
-              topTools={sidebar.state.topTools}
-              bottomTools={sidebar.state.bottomTools}
-              activeTopTool={sidebar.state.activeTopTool}
-              activeBottomTool={sidebar.state.activeBottomTool}
-              onToggleTool={sidebar.toggleTool}
-              onMoveTool={sidebar.moveTool}
-              onResetToDefaults={sidebar.resetToDefaults}
-              isOpen={sidebar.state.isOpen}
-            />
-          )}
+      ) : (() => {
+        const hasSidebar = Boolean(
+          project.projectRoot &&
+          sidebar.state.isOpen &&
+          (sidebar.state.activeTopTool || sidebar.state.activeBottomTool),
+        );
+        const hasTerminalInSidebar = Boolean(
+          hasSidebar &&
+          (sidebar.state.activeTopTool === 'terminal' ||
+            sidebar.state.activeBottomTool === 'terminal'),
+        );
 
-          <PanelGroup direction="horizontal">
+        const sidebarPanelSize = hasSidebar ? sidebar.state.panelWidth : 0;
+        const remainingHorizontal = 100 - sidebarPanelSize;
+        const editorPanelSize = Number((remainingHorizontal / 2).toFixed(2));
+        const pdfPanelSize = Number((100 - sidebarPanelSize - editorPanelSize).toFixed(2));
+
+        const horizontalPanelGroup = (
+          <PanelGroup
+            key="workspace-horizontal"
+            direction="horizontal"
+            className="workspace-panel-group"
+          >
             {/* Collapsible Tool Window Content Panels */}
-            {project.projectRoot && sidebar.state.isOpen && (sidebar.state.activeTopTool || sidebar.state.activeBottomTool) && (
+            {hasSidebar && (
               <>
-                <Panel 
-                  defaultSize={sidebar.state.panelWidth} 
-                  minSize={15} 
-                  maxSize={45}
+                <Panel
+                  id="sidebar"
+                  order={1}
+                  defaultSize={sidebarPanelSize}
+                  minSize={hasTerminalInSidebar ? 18 : 15}
+                  maxSize={55}
                   onResize={(size) => sidebar.setPanelWidth(Math.round(size))}
                 >
                   <SidebarContentPanels
@@ -1316,12 +1622,12 @@ export const App: React.FC = () => {
                     onCreateFile={project.createFile}
                     onCreateFolder={project.createFolder}
                     onDeleteFile={project.deleteFile}
-                    onRenamePath={project.renamePath}
+                    onRenamePath={handleRenamePath}
                     onMovePath={project.movePath}
                     onDeletePath={project.deletePath}
                     onDuplicatePath={project.duplicatePath}
                     onRevealInFileManager={project.revealInFileManager}
-                    onRefreshFiles={project.refreshFiles}
+                    onRefreshFiles={handleRefreshFiles}
                     onViewImage={(path) => project.selectFile(path)}
                     onImportFiles={project.importFiles}
                     projectRoot={project.projectRoot}
@@ -1339,6 +1645,16 @@ export const App: React.FC = () => {
                     }
                     onUpdateSourceCode={project.setSourceCode}
                     onSelectLine={handleSelectLine}
+                    comments={comments}
+                    hasActiveSourceEditor={hasActiveSourceEditor}
+                    onRequestAddComment={handleRequestAddCommentFromUi}
+                    onJumpToCommentThread={handleJumpToCommentThread}
+                    terminal={terminal}
+                    assistants={assistants}
+                    terminalFontFamily={settings.editor.fontFamily}
+                    terminalFontSize={settings.editor.fontSize}
+                    onToggleTerminalDock={handleToggleTerminalDock}
+                    onOpenAssistantSetup={handleOpenAssistantSetup}
                   />
                 </Panel>
                 <PanelResizeHandle className="resize-handle" />
@@ -1346,9 +1662,11 @@ export const App: React.FC = () => {
             )}
 
             {/* Monaco Editor Panel */}
-            <Panel 
-              defaultSize={project.projectRoot && sidebar.state.isOpen && (sidebar.state.activeTopTool || sidebar.state.activeBottomTool) ? (100 - sidebar.state.panelWidth) / 2 : 50} 
-              minSize={25}
+            <Panel
+              id="editor"
+              order={2}
+              defaultSize={editorPanelSize}
+              minSize={18}
             >
               <WorkspaceTabs
                 tabs={project.tabs}
@@ -1389,15 +1707,21 @@ export const App: React.FC = () => {
                 smoothScrolling={settings.editor.smoothScrolling}
                 cursorSmoothCaretAnimation={settings.editor.cursorSmoothCaretAnimation}
                 keymaps={settings.keymaps}
+                commentThreads={activeFileComments}
+                activeCommentThreadId={comments.activeThreadId}
+                onRequestAddComment={handleRequestAddCommentFromEditor}
+                onSelectCommentThread={handleSelectCommentThreadFromEditor}
               />
             </Panel>
 
             <PanelResizeHandle className="resize-handle" />
 
             {/* PDF & Diagnostics Preview Panel */}
-            <Panel 
-              defaultSize={project.projectRoot && sidebar.state.isOpen && (sidebar.state.activeTopTool || sidebar.state.activeBottomTool) ? (100 - sidebar.state.panelWidth) / 2 : 50} 
-              minSize={25}
+            <Panel
+              id="pdf"
+              order={3}
+              defaultSize={pdfPanelSize}
+              minSize={18}
             >
               <PdfView
                 pdfBytes={compiler.pdfBytes}
@@ -1410,6 +1734,7 @@ export const App: React.FC = () => {
                 onZoomReset={compiler.handleZoomReset}
                 onFitWidth={compiler.handleFitWidth}
                 isCompiling={compiler.isCompiling}
+                compilationStatus={compiler.compilationStatus}
                 errors={compiler.errors}
                 warnings={compiler.warnings}
                 rawLog={compiler.rawLog}
@@ -1424,8 +1749,66 @@ export const App: React.FC = () => {
               />
             </Panel>
           </PanelGroup>
-        </main>
-      )}
+        );
+
+        return (
+          <main className="workspace-container">
+            {/* Workspace Left Activity Icon Bar */}
+            {project.projectRoot && (
+              <SidebarActivityBar
+                topTools={sidebar.state.topTools}
+                bottomTools={sidebar.state.bottomTools}
+                activeTopTool={sidebar.state.activeTopTool}
+                activeBottomTool={sidebar.state.activeBottomTool}
+                onToggleTool={handleActivityBarToggleTool}
+                onMoveTool={sidebar.moveTool}
+                onResetToDefaults={sidebar.resetToDefaults}
+                isOpen={sidebar.state.isOpen}
+                commentsOpenCount={comments.openCount}
+                terminalRunningCount={terminal.runningCount}
+              />
+            )}
+
+            <PanelGroup
+              key="workspace-vertical-dock"
+              direction="vertical"
+              className="workspace-panel-group"
+            >
+              <Panel
+                id="workspace-main"
+                order={1}
+                defaultSize={isTerminalBottom ? 100 - terminal.layout.bottomSize : 100}
+                minSize={30}
+              >
+                {horizontalPanelGroup}
+              </Panel>
+              {isTerminalBottom && (
+                <>
+                  <PanelResizeHandle className="resize-handle-horizontal" />
+                  <Panel
+                    id="terminal-bottom"
+                    order={2}
+                    defaultSize={terminal.layout.bottomSize}
+                    minSize={18}
+                    maxSize={60}
+                    onResize={(size) => terminal.setPanelSize('bottom', Math.round(size))}
+                  >
+                    <TerminalPanel
+                      terminal={terminal}
+                      assistants={assistants}
+                      projectRoot={project.projectRoot}
+                      fontFamily={settings.editor.fontFamily}
+                      fontSize={settings.editor.fontSize}
+                      onToggleDock={handleToggleTerminalDock}
+                      onOpenSetupModal={handleOpenAssistantSetup}
+                    />
+                  </Panel>
+                </>
+              )}
+            </PanelGroup>
+          </main>
+        );
+      })()}
 
       {/* New Project Assistant Modal */}
       <NewProjectModal
@@ -1480,6 +1863,16 @@ export const App: React.FC = () => {
         }}
       />
 
+      <AssistantSetupModal
+        isOpen={isAssistantSetupOpen}
+        initialAssistantId={assistantSetupInitialId}
+        projectRoot={project.projectRoot}
+        assistants={assistants}
+        onClose={() => setIsAssistantSetupOpen(false)}
+        onLaunchAssistant={handleLaunchAssistantFromModal}
+      />
+
+      <AppTooltipLayer />
       <Toaster position="bottom-center" closeButton theme={theme === 'light' ? 'light' : 'dark'} />
     </div>
   );

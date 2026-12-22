@@ -12,6 +12,7 @@ import enResourcesNs from '../locales/en/resources.json';
 import enEditor from '../locales/en/editor.json';
 import enErrors from '../locales/en/errors.json';
 import enWriting from '../locales/en/writing.json';
+import enTerminal from '../locales/en/terminal.json';
 
 import esCommon from '../locales/es/common.json';
 import esMenu from '../locales/es/menu.json';
@@ -21,6 +22,7 @@ import esResourcesNs from '../locales/es/resources.json';
 import esEditor from '../locales/es/editor.json';
 import esErrors from '../locales/es/errors.json';
 import esWriting from '../locales/es/writing.json';
+import esTerminal from '../locales/es/terminal.json';
 
 export const SUPPORTED_LANGUAGES = ['en', 'es'] as const;
 export type SupportedLanguage = (typeof SUPPORTED_LANGUAGES)[number];
@@ -36,6 +38,7 @@ export const enResources = {
   editor: enEditor,
   errors: enErrors,
   writing: enWriting,
+  terminal: enTerminal,
 } as const;
 
 export const esResources = {
@@ -47,6 +50,7 @@ export const esResources = {
   editor: esEditor,
   errors: esErrors,
   writing: esWriting,
+  terminal: esTerminal,
 } as const;
 
 export function normalizeLanguage(raw: string | null | undefined): SupportedLanguage {
@@ -142,7 +146,7 @@ void i18n
     lng: initialLanguage,
     fallbackLng: 'en',
     defaultNS: 'common',
-    ns: ['common', 'menu', 'sidebar', 'git', 'resources', 'editor', 'errors', 'writing'],
+    ns: ['common', 'menu', 'sidebar', 'git', 'resources', 'editor', 'errors', 'writing', 'terminal'],
     interpolation: {
       escapeValue: false,
     },

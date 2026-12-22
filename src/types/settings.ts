@@ -82,6 +82,7 @@ export interface GeneralSettings {
   theme: AppTheme;
   language: SupportedLanguage;
   uiZoomPercent: number;
+  reviewAuthorName: string;
 }
 
 export interface EditorSettings extends EditorPreferences {
@@ -128,6 +129,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
     theme: 'obsidian-pastel',
     language: 'en',
     uiZoomPercent: DEFAULT_UI_ZOOM_PERCENT,
+    reviewAuthorName: '',
   },
   editor: {
     cursorBlinking: DEFAULT_CURSOR_BLINKING,
@@ -210,6 +212,13 @@ export function isEditorSmoothCaretMode(value: unknown): value is EditorSmoothCa
   );
 }
 
+function normalizeReviewAuthorName(value: unknown): string {
+  if (typeof value !== 'string') {
+    return DEFAULT_APP_SETTINGS.general.reviewAuthorName;
+  }
+  return value.trim().slice(0, 80);
+}
+
 export function cloneAppSettings(settings: AppSettings): AppSettings {
   return {
     schemaVersion: settings.schemaVersion,
@@ -258,6 +267,7 @@ export function normalizeAppSettings(raw: unknown): AppSettings {
         : DEFAULT_APP_SETTINGS.general.theme,
       language: normalizeLanguageValue(rawGeneral.language, DEFAULT_APP_SETTINGS.general.language),
       uiZoomPercent: clampUiZoomPercent(rawGeneral.uiZoomPercent),
+      reviewAuthorName: normalizeReviewAuthorName(rawGeneral.reviewAuthorName),
     },
     editor: {
       cursorBlinking: isCursorBlinkingStyle(rawEditor.cursorBlinking)
@@ -424,6 +434,7 @@ export function migrateLegacyLocalStorageSettings(): AppSettings {
       theme: isAppThemeValue(legacyTheme) ? legacyTheme : DEFAULT_APP_SETTINGS.general.theme,
       language: legacyLanguage,
       uiZoomPercent: DEFAULT_UI_ZOOM_PERCENT,
+      reviewAuthorName: DEFAULT_APP_SETTINGS.general.reviewAuthorName,
     },
     editor: {
       ...legacyEditor,

@@ -1,14 +1,18 @@
 import type { Monaco } from '@monaco-editor/react';
 import type { IDisposable } from 'monaco-editor';
+import { isTauri } from '@tauri-apps/api/core';
 import { LATEX_COMMANDS, LATEX_ENVIRONMENTS } from './latexData';
 import {
+  getProjectFiles,
   getProjectImages,
   getProjectBibFiles,
   getProjectClsFiles,
   getProjectSubfiles,
-  getProjectCustomCommands
+  getProjectCustomCommands,
+  getProjectBibKeys,
 } from './projectContext';
 import { getCachedSystemFonts, loadSystemFonts } from './systemFonts';
+import { requestCoreCompletions, requestCoreHover } from './coreCompletionBridge';
 import i18n from '../i18n';
 
 const SPECIAL_COMMAND_KEYS: Record<string, string> = {
@@ -100,6 +104,24 @@ export function registerLatexLanguageSupport(monaco: Monaco): void {
   completionProviderDisposable = monaco.languages.registerCompletionItemProvider('latex', {
     triggerCharacters: ['\\', '{', ':', '@', '$'],
     provideCompletionItems: (model, position) => {
+      if (isTauri()) {
+        return requestCoreCompletions(
+          monaco,
+          {
+            engine: 'latex',
+            source: model.getValue(),
+            line: position.lineNumber,
+            column: position.column,
+            projectFiles: getProjectFiles(),
+            systemFonts: getCachedSystemFonts().map((font) => font.family),
+            customMacros: Array.from(getProjectCustomCommands()),
+            bibKeys: Array.from(getProjectBibKeys()),
+          },
+          (key, fallback, params) =>
+            i18n.t(`editor:${key}` as never, { defaultValue: fallback, ...(params ?? {}) } as never) as unknown as string,
+        );
+      }
+
       const lineContent = model.getLineContent(position.lineNumber);
       const textUntilPosition = lineContent.substring(0, position.column - 1);
 
@@ -419,6 +441,20 @@ export function registerLatexLanguageSupport(monaco: Monaco): void {
   // 3. Hover Documentation Provider
   hoverProviderDisposable = monaco.languages.registerHoverProvider('latex', {
     provideHover: (model, position) => {
+      if (isTauri()) {
+        return requestCoreHover(
+          monaco,
+          {
+            engine: 'latex',
+            source: model.getValue(),
+            line: position.lineNumber,
+            column: position.column,
+          },
+          (key, fallback, params) =>
+            i18n.t(`editor:${key}` as never, { defaultValue: fallback, ...(params ?? {}) } as never) as unknown as string,
+        );
+      }
+
       const lineContent = model.getLineContent(position.lineNumber);
       const textUntilPosition = lineContent.substring(0, position.column);
 
