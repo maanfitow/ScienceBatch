@@ -5,7 +5,7 @@
 # ScienceBatch
 ### High-Performance, Offline Desktop LaTeX & Typst Editor
 
-[![Version](https://img.shields.io/badge/Release-v0.8.0-0ea5e9?style=flat-square)](https://github.com/maanfitow/ScienceBatch/releases/latest)
+[![Version](https://img.shields.io/badge/Release-v0.9.0-0ea5e9?style=flat-square)](https://github.com/maanfitow/ScienceBatch/releases/latest)
 [![Tauri v2](https://img.shields.io/badge/Tauri-v2-blue?style=flat-square&logo=tauri)](https://tauri.app/)
 [![Rust](https://img.shields.io/badge/Rust-1.88+-orange?style=flat-square&logo=rust)](https://www.rust-lang.org/)
 [![React](https://img.shields.io/badge/React-18+-61DAFB?style=flat-square&logo=react)](https://react.dev/)
@@ -92,8 +92,8 @@ ScienceBatch follows a `0.x.0` pre-`1.0.0` milestone plan (see [Product Roadmap]
 
 - **`v0.6.0` & `v0.6.1`:** Offline desktop baseline, local Git, EN/ES i18n, settings/keymaps, CLI/MCP/Skills, and PDF preview resource control.
 - **`v0.7.0` & `v0.7.1`:** Word (`.docx`) export via Pandoc 3.14, actionable export toasts, finalized branding, left Activity Bar **Remote & Accounts** 1-click GitHub/GitLab OAuth, signed auto-updates (`latest.json`), and `Ctrl+Enter` compile shortcut.
-- **`v0.8.0` (Current):** Decoupled `sciencebatch-core` Cargo workspace crate with mobile-safe pure-Rust `typst` default feature and FFI/UniFFI-ready contracts, bilingual Windows NSIS installer with language selector & in-place updates, complete Windows/Linux icon coverage, and `.sig`-free release assets.
-- **`v0.9.0`:** Embedded side-panel desktop terminal (`portable-pty` + `xterm.js`) for CLI coding agents + deeper MCP hub, and inline document comments/review annotations.
+- **`v0.8.0`:** Decoupled `sciencebatch-core` Cargo workspace crate with mobile-safe pure-Rust `typst` default feature and FFI/UniFFI-ready contracts, bilingual Windows NSIS installer with language selector & in-place updates, complete Windows/Linux icon coverage, and `.sig`-free release assets.
+- **`v0.9.0` (Current):** Integrated desktop terminal (`portable-pty` + `xterm.js` with WebGL atlas sync) with AI coding assistant setup, document comments & review annotations with MCP comment tools, pure-Rust completion/outline/sourcemap/comments in `sciencebatch-core`, global `AppTooltipLayer` & Compile split-button, and Windows ConPTY/verbatim-path fixes.
 - **`v0.10.0`:** Google Drive differential sync (`drive.file` scope) + `ProjectStorageBackend` sandbox abstraction.
 - **`v1.0.0`:** Full desktop suite (Linux & Windows) + stable `sciencebatch-core` ecosystem + full QA sign-off.
 

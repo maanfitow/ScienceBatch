@@ -4,6 +4,20 @@ All notable changes to ScienceBatch are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.0] - 2026-12-22
+
+### Added
+- **Document comments & review annotations:** Added file-anchored comment threads (`CommentsPanel`) and MCP tools (`sciencebatch_comments_list`, `sciencebatch_comments_add`, `sciencebatch_comments_resolve`).
+- **Integrated desktop terminal & AI coding assistant setup:** Added an embedded `portable-pty` + `xterm.js` terminal with WebGL atlas synchronization across tabs and `AssistantSetupModal` detection/setup for Antigravity, Claude Code, Codex, OpenCode, Pi, and Grok.
+- **Expanded `sciencebatch-core` pure-Rust modules:** Moved completion, hover, macro/BibTeX extraction, document outline, sourcemap lookup, and comments FFI into `sciencebatch-core` with a Tauri IPC bridge.
+- **Unified tooltips, Compile split-button & diagnostics states:** Added global portal-based `AppTooltipLayer` replacing native OS tooltips across themes, introduced a Compile split-button with a portaled Compile-on-Save (`Ctrl+S`) dropdown, and refined `Not Compiled` / `Compiling` / `Failed` states in `DiagnosticsView`.
+- **Automated Rust target pruning:** Added `scripts/prune-rust-target.mjs` and git hooks to keep local Rust `target/` disk usage bounded.
+
+### Fixed
+- **Windows ConPTY, path normalization & test parity:** Fixed the Windows ConPTY exit deadlock in `terminal.rs` using a `terminal-waiter` thread that drops the session (`ClosePseudoConsole`) on child exit, stripped Windows verbatim (`\\?\` / `\\?\UNC\`) path prefixes after `canonicalize` in `assistants.rs` and `terminal.rs`, added `spawn_write_resize_exit_and_kill_lifecycle_on_conpty`, and hardened cross-platform MCP/CLI tests (`automation_mcp.rs`, `scripts/test-automation-cli.mjs`).
+- **Linux HarfBuzz interposition safety:** Linked external HarfBuzz on Linux to prevent GTK/Pango/Tectonic ELF symbol interposition crashes.
+- **Automation host font allowlist:** Allowed `.t1` and `.otc` system font probes during automation compilation.
+
 ## [0.8.0] - 2026-12-13
 
 ### Added

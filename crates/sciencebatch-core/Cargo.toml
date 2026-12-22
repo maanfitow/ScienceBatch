@@ -1,6 +1,6 @@
 [package]
 name = "sciencebatch-core"
-version = "0.8.0"
+version = "0.9.0"
 description = "Decoupled pure-Rust compilation, VFS, diagnostics, and project filesystem core for ScienceBatch"
 authors = ["ScienceBatch Contributors"]
 license = "Apache-2.0"

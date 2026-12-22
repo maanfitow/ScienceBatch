@@ -172,7 +172,7 @@ export function useUpdateNotifier(): UseUpdateNotifierReturn {
         const normalizedVersion = nativeUpdate.version.replace(/^v/i, '').trim();
         const tag = normalizeTag(nativeUpdate.version);
         resolvedResult = {
-          currentVersion: nativeUpdate.currentVersion.replace(/^v/i, '').trim() || '0.8.0',
+          currentVersion: nativeUpdate.currentVersion.replace(/^v/i, '').trim() || '0.9.0',
           latestVersion: normalizedVersion,
           latestTag: tag,
           updateAvailable: true,
