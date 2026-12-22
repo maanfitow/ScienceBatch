@@ -82,6 +82,15 @@
     "alreadyRunning": "Another Git operation is already running.",
     "clonedOpenFailed": "The repository was cloned, but ScienceBatch could not open the project."
   },
+  "comments": {
+    "loadFailed": "Failed to load review comments.",
+    "createFailed": "Failed to create review comment.",
+    "replyFailed": "Failed to post comment reply.",
+    "editFailed": "Failed to update comment message.",
+    "statusFailed": "Failed to update comment status.",
+    "deleteFailed": "Failed to delete comment.",
+    "reconcileFailed": "Failed to reconcile comment anchors."
+  },
   "backend": {
     "gitProgress": {
       "operation_starting": "Starting Git operation.",
@@ -322,6 +331,36 @@
       "resources": {
         "template_grant_invalid": "Template asset grant is invalid for this workspace.",
         "catalog_invalid": "The embedded resource catalog is invalid."
+      },
+      "comments": {
+        "invalid_path": "The comment file path is invalid or outside the project root.",
+        "io_failed": "Failed to read or write project review comments.",
+        "invalid_line": "The comment line range is out of bounds for this file.",
+        "empty_body": "Comment body cannot be empty.",
+        "empty_author": "Comment author cannot be empty.",
+        "not_found": "The requested comment thread or message was not found."
+      },
+      "terminal": {
+        "empty_session_id": "Terminal session ID cannot be empty.",
+        "session_not_found": "Terminal session was not found.",
+        "invalid_dimensions": "Terminal dimensions must be positive.",
+        "invalid_cwd": "Terminal working directory is invalid or does not exist.",
+        "spawn_failed": "Failed to start the terminal process.",
+        "write_failed": "Failed to send input to the terminal session.",
+        "resize_failed": "Failed to resize the terminal session.",
+        "kill_failed": "Failed to terminate the terminal session.",
+        "pty_unavailable": "Interactive PTY support is unavailable in this environment.",
+        "profile_not_found": "The requested terminal profile executable could not be found."
+      },
+      "assistant": {
+        "invalid_assistant": "Unsupported AI assistant identifier.",
+        "project_required": "Open a project folder before configuring project-local assistant settings.",
+        "cli_not_found": "The sciencebatch-cli binary could not be resolved.",
+        "config_parse_failed": "Existing assistant configuration file could not be parsed.",
+        "config_write_failed": "Failed to write assistant configuration file.",
+        "skills_install_failed": "Failed to install bundled ScienceBatch Skills.",
+        "detect_failed": "Failed to inspect installed AI assistant environments.",
+        "home_unavailable": "Could not determine the user home directory."
       }
     }
   }

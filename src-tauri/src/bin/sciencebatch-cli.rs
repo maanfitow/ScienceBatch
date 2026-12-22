@@ -99,7 +99,7 @@ fn parse_args(
     if args.is_empty() || args == ["--help"] || args == ["-h"] {
         return (
             "help".into(),
-            json!({"usage":"sciencebatch-cli project inspect|create|read|search|apply ... --json; diagnostics --project PATH --json; compile --project PATH --main FILE --output FILE --json; resources status|prepare|analyze|plan|list|prepare-project ... --json"}),
+            json!({"usage":"sciencebatch-cli project inspect|create|read|search|apply ... --json; comments list|add|resolve ... --json; diagnostics --project PATH --json; compile --project PATH --main FILE --output FILE --json; resources status|prepare|analyze|plan|list|prepare-project ... --json"}),
             context,
             None,
         );
@@ -145,6 +145,22 @@ fn parse_args(
                 ),
             }
             .to_owned();
+        cursor += 1;
+        subcommand
+    } else if args.first().is_some_and(|a| a == "comments") {
+        cursor = 1;
+        let subcommand = match args.get(cursor).map(String::as_str) {
+            Some("list") => "comments.list",
+            Some("add") => "comments.add",
+            Some("resolve") => "comments.resolve",
+            _ => {
+                return usage(
+                    "comments.list",
+                    "Expected comments list, add, or resolve.",
+                );
+            }
+        }
+        .to_owned();
         cursor += 1;
         subcommand
     } else if args.first().is_some_and(|a| a == "mcp") {
@@ -232,17 +248,34 @@ fn parse_args(
             "limit" => "limit",
             "max-download-bytes" => "maxDownloadBytes",
             "max-storage-bytes" => "maxStorageBytes",
+            "thread" => "threadId",
+            "line" => "startLine",
+            "end-line" => "endLine",
+            "start-column" => "startColumn",
+            "end-column" => "endColumn",
+            "quote" => "quote",
+            "body" => "body",
+            "author" => "author",
+            "author-kind" => "authorKind",
+            "status" => "status",
             _ => return usage(&command, &format!("Unknown option {flag}.")),
         };
         if matches!(
             field,
-            "timeout" | "limit" | "maxDownloadBytes" | "maxStorageBytes"
+            "timeout"
+                | "limit"
+                | "maxDownloadBytes"
+                | "maxStorageBytes"
+                | "startLine"
+                | "endLine"
+                | "startColumn"
+                | "endColumn"
         ) {
             match value.parse::<u64>() {
                 Ok(n) => {
                     values.insert(field.into(), json!(n));
                 }
-                Err(_) => return usage(&command, "Timeout must be an integer."),
+                Err(_) => return usage(&command, &format!("Option {flag} must be a non-negative integer.")),
             }
         } else if field == "selection" {
             let selection: Vec<sciencebatch_lib::automation::resource_project::ResourceSelector> =
@@ -319,6 +352,22 @@ fn parse_args(
             "max-storage-bytes",
             "json",
         ],
+        "comments.list" => &["project", "file", "status", "json"],
+        "comments.add" => &[
+            "project",
+            "thread",
+            "file",
+            "line",
+            "end-line",
+            "start-column",
+            "end-column",
+            "quote",
+            "body",
+            "author",
+            "author-kind",
+            "json",
+        ],
+        "comments.resolve" => &["project", "thread", "status", "json"],
         _ => &[],
     };
     if seen.iter().any(|key| !allowed.contains(&key.as_str())) {
@@ -337,9 +386,18 @@ fn parse_args(
             | "resources.plan"
             | "resources.list"
             | "resources.prepare_project"
+            | "comments.list"
+            | "comments.add"
+            | "comments.resolve"
     ) && values.get("project").is_none()
     {
         return usage(&command, "--project is required.");
+    }
+    if command == "comments.add" && values.get("body").is_none() {
+        return usage(&command, "--body is required.");
+    }
+    if command == "comments.resolve" && values.get("threadId").is_none() {
+        return usage(&command, "--thread is required.");
     }
     if overwrite && (command != "compile" || values.get("output").is_none()) {
         return usage(&command, "--overwrite requires --output on compile.");

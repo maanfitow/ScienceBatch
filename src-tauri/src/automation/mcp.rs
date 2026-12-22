@@ -352,6 +352,83 @@ impl WorkspaceOperation {
 #[serde(deny_unknown_fields)]
 struct EmptyInput {}
 
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+enum CommentStatusArg {
+    Open,
+    Resolved,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+enum CommentAuthorKindArg {
+    User,
+    Agent,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct CommentsListInput {
+    /// Project directory selected by the caller.
+    project: String,
+    /// Optional project-relative POSIX file path filter.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    file: Option<String>,
+    /// Optional thread status filter: `open` or `resolved`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    status: Option<CommentStatusArg>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct CommentsAddInput {
+    /// Project directory selected by the caller.
+    project: String,
+    /// Existing thread ID when replying; omit when creating a new thread.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    thread_id: Option<String>,
+    /// Project-relative file path when creating a new thread.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    file: Option<String>,
+    /// 1-indexed start line when creating a new thread.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1))]
+    start_line: Option<u32>,
+    /// Optional 1-indexed end line when creating a new thread.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1))]
+    end_line: Option<u32>,
+    /// Optional start column when creating a new thread.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    start_column: Option<u32>,
+    /// Optional end column when creating a new thread.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    end_column: Option<u32>,
+    /// Optional explicit anchor quote override.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    quote: Option<String>,
+    /// Review comment body text.
+    body: String,
+    /// Optional author display name (defaults to `AI Assistant`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    author: Option<String>,
+    /// Optional author kind: `user` or `agent` (defaults to `agent`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    author_kind: Option<CommentAuthorKindArg>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct CommentsResolveInput {
+    /// Project directory selected by the caller.
+    project: String,
+    /// Comment thread ID to update.
+    thread_id: String,
+    /// Target status: `resolved` (default) or `open`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    status: Option<CommentStatusArg>,
+}
+
 impl McpServer {
     fn new(
         roots: Vec<PathBuf>,
@@ -435,6 +512,21 @@ mod tests {
 
         assert_eq!(result, 7);
         assert!(!cancellation.load(Ordering::Acquire));
+    }
+
+    #[test]
+    fn mcp_tool_router_registers_all_18_tools() {
+        let server = super::McpServer::new(vec![], false, false).expect("create MCP server");
+        let tools = server.tool_router.list_all();
+        assert_eq!(tools.len(), 18);
+        let names: Vec<&str> = tools.iter().map(|t| t.name.as_ref()).collect();
+        for expected in [
+            "sciencebatch_comments_list",
+            "sciencebatch_comments_add",
+            "sciencebatch_comments_resolve",
+        ] {
+            assert!(names.contains(&expected), "missing tool {expected}");
+        }
     }
 }
 
@@ -901,6 +993,95 @@ impl McpServer {
                 super::as_error("worker.crashed", error.to_string(), 4),
             )),
         }
+    }
+
+    #[tool(
+        output_schema = rmcp::handler::server::tool::schema_for_type::<Envelope>(),
+        name = "sciencebatch_comments_list",
+        description = "List project review comment threads stored in .sciencebatch/comments.json without modifying files or compiling.",
+        annotations(
+            title = "List review comments",
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    pub async fn comments_list(
+        &self,
+        params: Parameters<CommentsListInput>,
+        cancel: CancellationToken,
+    ) -> CallToolResult {
+        self.dispatch_tool(
+            "comments.list",
+            serde_json::to_value(params.0).unwrap_or(Value::Null),
+            cancel,
+        )
+        .await
+    }
+
+    #[tool(
+        output_schema = rmcp::handler::server::tool::schema_for_type::<Envelope>(),
+        name = "sciencebatch_comments_add",
+        description = "Create a new review comment thread or reply to an existing threadId. Requires server --allow-write.",
+        annotations(
+            title = "Add review comment",
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    pub async fn comments_add(
+        &self,
+        params: Parameters<CommentsAddInput>,
+        cancel: CancellationToken,
+    ) -> CallToolResult {
+        if !self.context.allow_write {
+            return Self::denied(
+                "comments.add",
+                "permission.write_required",
+                "Adding review comments requires server --allow-write.",
+            );
+        }
+        self.dispatch_tool(
+            "comments.add",
+            serde_json::to_value(params.0).unwrap_or(Value::Null),
+            cancel,
+        )
+        .await
+    }
+
+    #[tool(
+        output_schema = rmcp::handler::server::tool::schema_for_type::<Envelope>(),
+        name = "sciencebatch_comments_resolve",
+        description = "Resolve or reopen a review comment thread by threadId. Requires server --allow-write.",
+        annotations(
+            title = "Resolve review comment",
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    pub async fn comments_resolve(
+        &self,
+        params: Parameters<CommentsResolveInput>,
+        cancel: CancellationToken,
+    ) -> CallToolResult {
+        if !self.context.allow_write {
+            return Self::denied(
+                "comments.resolve",
+                "permission.write_required",
+                "Updating review comment status requires server --allow-write.",
+            );
+        }
+        self.dispatch_tool(
+            "comments.resolve",
+            serde_json::to_value(params.0).unwrap_or(Value::Null),
+            cancel,
+        )
+        .await
     }
 }
 

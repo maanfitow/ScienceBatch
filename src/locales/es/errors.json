@@ -82,6 +82,15 @@
     "alreadyRunning": "Ya hay otra operación de Git en curso.",
     "clonedOpenFailed": "El repositorio se clonó, pero ScienceBatch no pudo abrir el proyecto."
   },
+  "comments": {
+    "loadFailed": "No se pudieron cargar los comentarios de revisión.",
+    "createFailed": "No se pudo crear el comentario de revisión.",
+    "replyFailed": "No se pudo publicar la respuesta al comentario.",
+    "editFailed": "No se pudo actualizar el mensaje del comentario.",
+    "statusFailed": "No se pudo actualizar el estado del comentario.",
+    "deleteFailed": "No se pudo eliminar el comentario.",
+    "reconcileFailed": "No se pudieron conciliar las anclas de los comentarios."
+  },
   "backend": {
     "gitProgress": {
       "operation_starting": "Iniciando operación de Git.",
@@ -322,6 +331,36 @@
       "resources": {
         "template_grant_invalid": "La concesión de recursos de plantilla no es válida para este espacio de trabajo.",
         "catalog_invalid": "El catálogo de recursos integrado no es válido."
+      },
+      "comments": {
+        "invalid_path": "La ruta del archivo del comentario no es válida o está fuera de la raíz del proyecto.",
+        "io_failed": "No se pudieron leer o escribir los comentarios de revisión del proyecto.",
+        "invalid_line": "El rango de líneas del comentario está fuera de los límites de este archivo.",
+        "empty_body": "El texto del comentario no puede estar vacío.",
+        "empty_author": "El autor del comentario no puede estar vacío.",
+        "not_found": "No se encontró el hilo o mensaje de comentario solicitado."
+      },
+      "terminal": {
+        "empty_session_id": "El identificador de la sesión de terminal no puede estar vacío.",
+        "session_not_found": "No se encontró la sesión de terminal.",
+        "invalid_dimensions": "Las dimensiones de la terminal deben ser positivas.",
+        "invalid_cwd": "El directorio de trabajo de la terminal no es válido o no existe.",
+        "spawn_failed": "No se pudo iniciar el proceso de la terminal.",
+        "write_failed": "No se pudo enviar la entrada a la sesión de terminal.",
+        "resize_failed": "No se pudo cambiar el tamaño de la sesión de terminal.",
+        "kill_failed": "No se pudo finalizar la sesión de terminal.",
+        "pty_unavailable": "El soporte de PTY interactivo no está disponible en este entorno.",
+        "profile_not_found": "No se pudo encontrar el ejecutable del perfil de terminal solicitado."
+      },
+      "assistant": {
+        "invalid_assistant": "Identificador de asistente de IA no compatible.",
+        "project_required": "Abre una carpeta de proyecto antes de configurar los ajustes locales del proyecto para el asistente.",
+        "cli_not_found": "No se pudo localizar el binario sciencebatch-cli.",
+        "config_parse_failed": "No se pudo analizar el archivo de configuración existente del asistente.",
+        "config_write_failed": "No se pudo escribir el archivo de configuración del asistente.",
+        "skills_install_failed": "No se pudieron instalar las Skills integradas de ScienceBatch.",
+        "detect_failed": "No se pudieron inspeccionar los entornos de asistentes de IA instalados.",
+        "home_unavailable": "No se pudo determinar el directorio personal del usuario."
       }
     }
   }

@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Only run on branch checkouts (flag 1), not single-file checkouts.
+if [ "${3:-0}" != "1" ]; then
+  exit 0
+fi
+
+repo_root="$(git rev-parse --show-toplevel)"
+if command -v node >/dev/null 2>&1 && [ -f "$repo_root/scripts/prune-rust-target.mjs" ]; then
+  node "$repo_root/scripts/prune-rust-target.mjs" --max-gb "${SCIENCEBATCH_RUST_TARGET_MAX_GB:-8}" --quiet || true
+fi

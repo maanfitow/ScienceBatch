@@ -10,10 +10,12 @@
     "tools": {
       "files": "Project Files",
       "search": "Search in Files",
+      "comments": "Review Comments",
       "git": "Source Control (Git)",
       "remote": "Remote & Accounts",
       "dependencies": "Dependencies",
-      "outline": "Outline & Structure"
+      "outline": "Outline & Structure",
+      "terminal": "Terminal & AI Assistants"
     },
     "contextMenu": {
       "moveToBottom": "Move to Bottom Group",
@@ -197,6 +199,66 @@
       "copyFailed": "Failed to copy to clipboard",
       "titleCopied": "Heading title copied",
       "referenceCopied": "Reference copied"
+    }
+  },
+  "comments": {
+    "title": "COMMENTS",
+    "openCountTooltip": "{{count}} open review threads",
+    "addAtCursorTooltip": "Add comment at cursor",
+    "selectSourceFileToComment": "Open a source file to add a comment",
+    "refreshTooltip": "Refresh comments",
+    "closePanel": "Close comments panel",
+    "filters": {
+      "scopeAria": "Filter comments by file scope",
+      "currentFile": "Current file",
+      "allFiles": "All files",
+      "statusAria": "Filter comments by status",
+      "open": "Open",
+      "resolved": "Resolved",
+      "all": "All"
+    },
+    "composer": {
+      "newPlaceholder": "Write a review comment...",
+      "newAria": "New review comment",
+      "submitHint": "Ctrl/Cmd+Enter to post",
+      "post": "Post",
+      "posting": "Posting...",
+      "replyPlaceholder": "Write a reply...",
+      "replyAria": "Reply to comment thread",
+      "reply": "Reply",
+      "replying": "Replying..."
+    },
+    "empty": {
+      "noProject": "Open a project folder to view and create review comments.",
+      "noThreads": "No review comments yet",
+      "noThreadsHint": "Select text or place the cursor in a source file and press Ctrl+Alt+M (or right-click -> Add Review Comment).",
+      "filteredEmpty": "No comments match the current filters.",
+      "resetFilters": "Show all comments"
+    },
+    "thread": {
+      "jumpTooltip": "Jump to {{file}} line {{line}}",
+      "replyAction": "Reply",
+      "jumpAction": "Go to line",
+      "resolveAction": "Resolve",
+      "reopenAction": "Reopen",
+      "deleteTooltip": "Delete thread",
+      "confirmDeletePrompt": "Delete this thread?"
+    },
+    "status": {
+      "open": "Open",
+      "resolved": "Resolved"
+    },
+    "badges": {
+      "agent": "AI",
+      "agentTooltip": "Includes an AI review message",
+      "detached": "Detached",
+      "detachedTooltip": "Original anchored text could not be matched after edits"
+    },
+    "message": {
+      "edited": "edited",
+      "editTooltip": "Edit message",
+      "editAria": "Edit comment message",
+      "deleteTooltip": "Delete message"
     }
   }
 }

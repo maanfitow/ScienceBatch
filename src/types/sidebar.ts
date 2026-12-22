@@ -1,4 +1,4 @@
-export type SidebarToolId = 'files' | 'search' | 'outline' | 'git' | 'remote' | 'dependencies';
+export type SidebarToolId = 'files' | 'search' | 'comments' | 'outline' | 'git' | 'remote' | 'dependencies' | 'terminal';
 
 export interface SidebarState {
   topTools: SidebarToolId[];

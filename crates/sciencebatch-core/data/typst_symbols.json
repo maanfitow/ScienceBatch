@@ -1,0 +1,596 @@
+[
+  {
+    "nativeIdentifier": "alpha",
+    "name": "Alpha",
+    "glyph": "α",
+    "category": "greek",
+    "aliases": [
+      "alpha",
+      "\\alpha"
+    ]
+  },
+  {
+    "nativeIdentifier": "beta",
+    "name": "Beta",
+    "glyph": "β",
+    "category": "greek",
+    "aliases": [
+      "beta",
+      "\\beta"
+    ]
+  },
+  {
+    "nativeIdentifier": "gamma",
+    "name": "Gamma",
+    "glyph": "γ",
+    "category": "greek",
+    "aliases": [
+      "gamma",
+      "\\gamma"
+    ]
+  },
+  {
+    "nativeIdentifier": "Gamma",
+    "name": "Capital gamma",
+    "glyph": "Γ",
+    "category": "greek",
+    "aliases": [
+      "Gamma",
+      "\\Gamma"
+    ]
+  },
+  {
+    "nativeIdentifier": "delta",
+    "name": "Delta",
+    "glyph": "δ",
+    "category": "greek",
+    "aliases": [
+      "delta",
+      "\\delta"
+    ]
+  },
+  {
+    "nativeIdentifier": "Delta",
+    "name": "Capital delta",
+    "glyph": "Δ",
+    "category": "greek",
+    "aliases": [
+      "Delta",
+      "\\Delta"
+    ]
+  },
+  {
+    "nativeIdentifier": "epsilon",
+    "name": "Epsilon",
+    "glyph": "ε",
+    "category": "greek",
+    "aliases": [
+      "epsilon",
+      "\\epsilon"
+    ]
+  },
+  {
+    "nativeIdentifier": "epsilon.alt",
+    "name": "Variant epsilon",
+    "glyph": "ϵ",
+    "category": "greek",
+    "aliases": [
+      "epsilon.alt",
+      "varepsilon",
+      "\\varepsilon"
+    ]
+  },
+  {
+    "nativeIdentifier": "theta",
+    "name": "Theta",
+    "glyph": "θ",
+    "category": "greek",
+    "aliases": [
+      "theta",
+      "\\theta"
+    ]
+  },
+  {
+    "nativeIdentifier": "theta.alt",
+    "name": "Variant theta",
+    "glyph": "ϑ",
+    "category": "greek",
+    "aliases": [
+      "theta.alt",
+      "vartheta",
+      "\\vartheta"
+    ]
+  },
+  {
+    "nativeIdentifier": "lambda",
+    "name": "Lambda",
+    "glyph": "λ",
+    "category": "greek",
+    "aliases": [
+      "lambda",
+      "\\lambda"
+    ]
+  },
+  {
+    "nativeIdentifier": "Lambda",
+    "name": "Capital lambda",
+    "glyph": "Λ",
+    "category": "greek",
+    "aliases": [
+      "Lambda",
+      "\\Lambda"
+    ]
+  },
+  {
+    "nativeIdentifier": "mu",
+    "name": "Mu",
+    "glyph": "μ",
+    "category": "greek",
+    "aliases": [
+      "mu",
+      "\\mu"
+    ]
+  },
+  {
+    "nativeIdentifier": "xi",
+    "name": "Xi",
+    "glyph": "ξ",
+    "category": "greek",
+    "aliases": [
+      "xi",
+      "\\xi"
+    ]
+  },
+  {
+    "nativeIdentifier": "pi",
+    "name": "Pi",
+    "glyph": "π",
+    "category": "greek",
+    "aliases": [
+      "pi",
+      "\\pi"
+    ]
+  },
+  {
+    "nativeIdentifier": "rho",
+    "name": "Rho",
+    "glyph": "ρ",
+    "category": "greek",
+    "aliases": [
+      "rho",
+      "\\rho"
+    ]
+  },
+  {
+    "nativeIdentifier": "sigma",
+    "name": "Sigma",
+    "glyph": "σ",
+    "category": "greek",
+    "aliases": [
+      "sigma",
+      "\\sigma"
+    ]
+  },
+  {
+    "nativeIdentifier": "Sigma",
+    "name": "Capital sigma",
+    "glyph": "Σ",
+    "category": "greek",
+    "aliases": [
+      "Sigma",
+      "\\Sigma"
+    ]
+  },
+  {
+    "nativeIdentifier": "phi",
+    "name": "Phi",
+    "glyph": "φ",
+    "category": "greek",
+    "aliases": [
+      "phi",
+      "\\phi"
+    ]
+  },
+  {
+    "nativeIdentifier": "phi.alt",
+    "name": "Variant phi",
+    "glyph": "ϕ",
+    "category": "greek",
+    "aliases": [
+      "phi.alt",
+      "varphi",
+      "\\varphi"
+    ]
+  },
+  {
+    "nativeIdentifier": "psi",
+    "name": "Psi",
+    "glyph": "ψ",
+    "category": "greek",
+    "aliases": [
+      "psi",
+      "\\psi"
+    ]
+  },
+  {
+    "nativeIdentifier": "omega",
+    "name": "Omega",
+    "glyph": "ω",
+    "category": "greek",
+    "aliases": [
+      "omega",
+      "\\omega"
+    ]
+  },
+  {
+    "nativeIdentifier": "Omega",
+    "name": "Capital omega",
+    "glyph": "Ω",
+    "category": "greek",
+    "aliases": [
+      "Omega",
+      "\\Omega"
+    ]
+  },
+  {
+    "nativeIdentifier": "sum",
+    "name": "Summation",
+    "glyph": "∑",
+    "category": "operators",
+    "aliases": [
+      "sum",
+      "\\sum"
+    ]
+  },
+  {
+    "nativeIdentifier": "product",
+    "name": "Product",
+    "glyph": "∏",
+    "category": "operators",
+    "aliases": [
+      "product",
+      "prod",
+      "\\prod"
+    ]
+  },
+  {
+    "nativeIdentifier": "integral",
+    "name": "Integral",
+    "glyph": "∫",
+    "category": "operators",
+    "aliases": [
+      "integral",
+      "int",
+      "\\int"
+    ]
+  },
+  {
+    "nativeIdentifier": "integral.double",
+    "name": "Double integral",
+    "glyph": "∬",
+    "category": "operators",
+    "aliases": [
+      "integral.double",
+      "iint",
+      "\\iint"
+    ]
+  },
+  {
+    "nativeIdentifier": "integral.triple",
+    "name": "Triple integral",
+    "glyph": "∭",
+    "category": "operators",
+    "aliases": [
+      "integral.triple",
+      "iiint",
+      "\\iiint"
+    ]
+  },
+  {
+    "nativeIdentifier": "integral.cont",
+    "name": "Contour integral",
+    "glyph": "∮",
+    "category": "operators",
+    "aliases": [
+      "integral.cont",
+      "oint",
+      "\\oint"
+    ]
+  },
+  {
+    "nativeIdentifier": "partial",
+    "name": "Partial differential",
+    "glyph": "∂",
+    "category": "operators",
+    "aliases": [
+      "partial",
+      "\\partial"
+    ]
+  },
+  {
+    "nativeIdentifier": "nabla",
+    "name": "Nabla",
+    "glyph": "∇",
+    "category": "operators",
+    "aliases": [
+      "nabla",
+      "gradient",
+      "\\nabla"
+    ]
+  },
+  {
+    "nativeIdentifier": "times",
+    "name": "Multiplication",
+    "glyph": "×",
+    "category": "operators",
+    "aliases": [
+      "times",
+      "\\times"
+    ]
+  },
+  {
+    "nativeIdentifier": "dot.op",
+    "name": "Dot operator",
+    "glyph": "⋅",
+    "category": "operators",
+    "aliases": [
+      "dot.op",
+      "dot",
+      "cdot",
+      "\\cdot"
+    ]
+  },
+  {
+    "nativeIdentifier": "plus.minus",
+    "name": "Plus or minus",
+    "glyph": "±",
+    "category": "operators",
+    "aliases": [
+      "plus.minus",
+      "pm",
+      "\\pm"
+    ]
+  },
+  {
+    "nativeIdentifier": "minus.plus",
+    "name": "Minus or plus",
+    "glyph": "∓",
+    "category": "operators",
+    "aliases": [
+      "minus.plus",
+      "mp",
+      "\\mp"
+    ]
+  },
+  {
+    "nativeIdentifier": "lt.eq",
+    "name": "Less than or equal to",
+    "glyph": "≤",
+    "category": "relations",
+    "aliases": [
+      "lt.eq",
+      "leq",
+      "\\leq",
+      "\\le"
+    ]
+  },
+  {
+    "nativeIdentifier": "gt.eq",
+    "name": "Greater than or equal to",
+    "glyph": "≥",
+    "category": "relations",
+    "aliases": [
+      "gt.eq",
+      "geq",
+      "\\geq",
+      "\\ge"
+    ]
+  },
+  {
+    "nativeIdentifier": "eq.not",
+    "name": "Not equal to",
+    "glyph": "≠",
+    "category": "relations",
+    "aliases": [
+      "eq.not",
+      "neq",
+      "\\neq"
+    ]
+  },
+  {
+    "nativeIdentifier": "approx",
+    "name": "Approximately equal to",
+    "glyph": "≈",
+    "category": "relations",
+    "aliases": [
+      "approx",
+      "\\approx"
+    ]
+  },
+  {
+    "nativeIdentifier": "equiv",
+    "name": "Equivalent to",
+    "glyph": "≡",
+    "category": "relations",
+    "aliases": [
+      "equiv",
+      "\\equiv"
+    ]
+  },
+  {
+    "nativeIdentifier": "arrow.r",
+    "name": "Right arrow",
+    "glyph": "→",
+    "category": "arrows",
+    "aliases": [
+      "arrow.r",
+      "rightarrow",
+      "\\rightarrow",
+      "to"
+    ]
+  },
+  {
+    "nativeIdentifier": "arrow.l",
+    "name": "Left arrow",
+    "glyph": "←",
+    "category": "arrows",
+    "aliases": [
+      "arrow.l",
+      "leftarrow",
+      "\\leftarrow",
+      "gets"
+    ]
+  },
+  {
+    "nativeIdentifier": "arrow.r.double",
+    "name": "Right double arrow",
+    "glyph": "⇒",
+    "category": "arrows",
+    "aliases": [
+      "arrow.r.double",
+      "Rightarrow",
+      "\\Rightarrow",
+      "\\implies"
+    ]
+  },
+  {
+    "nativeIdentifier": "arrow.l.double",
+    "name": "Left double arrow",
+    "glyph": "⇐",
+    "category": "arrows",
+    "aliases": [
+      "arrow.l.double",
+      "Leftarrow",
+      "\\Leftarrow"
+    ]
+  },
+  {
+    "nativeIdentifier": "arrow.l.r.double",
+    "name": "Left-right double arrow",
+    "glyph": "⇔",
+    "category": "arrows",
+    "aliases": [
+      "arrow.l.r.double",
+      "Leftrightarrow",
+      "\\Leftrightarrow"
+    ]
+  },
+  {
+    "nativeIdentifier": "forall",
+    "name": "For all",
+    "glyph": "∀",
+    "category": "logic",
+    "aliases": [
+      "forall",
+      "\\forall"
+    ]
+  },
+  {
+    "nativeIdentifier": "exists",
+    "name": "There exists",
+    "glyph": "∃",
+    "category": "logic",
+    "aliases": [
+      "exists",
+      "\\exists"
+    ]
+  },
+  {
+    "nativeIdentifier": "in",
+    "name": "Element of",
+    "glyph": "∈",
+    "category": "logic",
+    "aliases": [
+      "in",
+      "\\in"
+    ]
+  },
+  {
+    "nativeIdentifier": "in.not",
+    "name": "Not an element of",
+    "glyph": "∉",
+    "category": "logic",
+    "aliases": [
+      "in.not",
+      "notin",
+      "\\notin"
+    ]
+  },
+  {
+    "nativeIdentifier": "subset",
+    "name": "Subset",
+    "glyph": "⊂",
+    "category": "logic",
+    "aliases": [
+      "subset",
+      "\\subset"
+    ]
+  },
+  {
+    "nativeIdentifier": "subset.eq",
+    "name": "Subset or equal to",
+    "glyph": "⊆",
+    "category": "logic",
+    "aliases": [
+      "subset.eq",
+      "subseteq",
+      "\\subseteq"
+    ]
+  },
+  {
+    "nativeIdentifier": "union",
+    "name": "Union",
+    "glyph": "∪",
+    "category": "logic",
+    "aliases": [
+      "union",
+      "cup",
+      "\\cup"
+    ]
+  },
+  {
+    "nativeIdentifier": "inter",
+    "name": "Intersection",
+    "glyph": "∩",
+    "category": "logic",
+    "aliases": [
+      "inter",
+      "cap",
+      "\\cap"
+    ]
+  },
+  {
+    "nativeIdentifier": "infinity",
+    "name": "Infinity",
+    "glyph": "∞",
+    "category": "misc",
+    "aliases": [
+      "infinity",
+      "oo",
+      "\\infty",
+      "infty"
+    ]
+  },
+  {
+    "nativeIdentifier": "dots",
+    "name": "Ellipsis",
+    "glyph": "…",
+    "category": "misc",
+    "aliases": [
+      "dots",
+      "ldots",
+      "\\dots"
+    ]
+  },
+  {
+    "nativeIdentifier": "dots.c",
+    "name": "Centered ellipsis",
+    "glyph": "⋯",
+    "category": "misc",
+    "aliases": [
+      "dots.c",
+      "cdots",
+      "\\cdots"
+    ]
+  }
+]

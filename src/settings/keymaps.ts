@@ -9,10 +9,12 @@ export type KeymapActionId =
   | 'file.closeTab'
   | 'file.closeAllUnpinned'
   | 'view.toggleSidebar'
+  | 'view.toggleTerminal'
   | 'view.searchInFiles'
   | 'view.focusFiles'
   | 'view.focusOutline'
   | 'view.openSettings'
+  | 'review.addComment'
   | 'view.uiZoomIn'
   | 'view.uiZoomOut'
   | 'view.uiZoomReset'
@@ -89,6 +91,13 @@ export const KEYMAP_DEFINITIONS: readonly KeymapDefinition[] = [
     labelKey: 'menu:view.toggleSidebar',
   },
   {
+    id: 'view.toggleTerminal',
+    category: 'view',
+    scope: 'global',
+    defaultBinding: 'Ctrl+`',
+    labelKey: 'menu:view.toggleTerminal',
+  },
+  {
     id: 'view.searchInFiles',
     category: 'view',
     scope: 'global',
@@ -115,6 +124,13 @@ export const KEYMAP_DEFINITIONS: readonly KeymapDefinition[] = [
     scope: 'global',
     defaultBinding: 'Ctrl+,',
     labelKey: 'menu:settings.keymaps.actions.openSettings',
+  },
+  {
+    id: 'review.addComment',
+    category: 'view',
+    scope: 'global',
+    defaultBinding: 'Ctrl+Alt+M',
+    labelKey: 'menu:view.addComment',
   },
   {
     id: 'view.uiZoomIn',

@@ -7,3 +7,5 @@ export * from './git';
 export * from './workspace';
 export * from './projectResources';
 export * from './settings';
+export * from './comments';
+export * from './terminal';

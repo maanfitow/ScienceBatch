@@ -118,6 +118,7 @@ interface PdfViewProps {
   onFitWidth?: () => void;
   onAutoFitZoom?: (zoom: number) => boolean;
   isCompiling: boolean;
+  compilationStatus?: 'idle' | 'compiling' | 'success' | 'error';
   errors: DiagnosticItem[];
   warnings: DiagnosticItem[];
   rawLog: string;
@@ -142,6 +143,7 @@ export const PdfView: React.FC<PdfViewProps> = ({
   onFitWidth,
   onAutoFitZoom,
   isCompiling,
+  compilationStatus = 'idle',
   errors,
   warnings,
   rawLog,
@@ -1259,6 +1261,7 @@ export const PdfView: React.FC<PdfViewProps> = ({
             onDownloadAndCompile={onDownloadAndCompile}
             hasMissingResources={hasMissingResources}
             isCompiling={isCompiling}
+            compilationStatus={compilationStatus}
             onSelectLine={onSelectLine}
             engine={engine}
             compileShortcut={compileShortcut}

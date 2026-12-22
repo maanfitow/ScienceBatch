@@ -35,6 +35,8 @@ import {
   Search,
   FolderSearch,
   MessageSquareCode,
+  MessageSquareText,
+  MessageSquarePlus,
   ListTree,
   WrapText,
   Terminal,
@@ -43,6 +45,7 @@ import {
   Settings,
   FileOutput,
   Wrench,
+  Sparkles,
 } from 'lucide-react';
 import { RecentProject } from '../types';
 import { DEFAULT_KEYMAPS, formatBindingForDisplay } from '../settings/keymaps';
@@ -73,6 +76,8 @@ interface MenuBarProps {
   sidebarOpen: boolean;
   onToggleSidebar: () => void;
   onToggleSearch?: () => void;
+  onToggleComments?: () => void;
+  onAddComment?: () => void;
   onToggleOutline?: () => void;
   engine: 'latex' | 'typst';
   onSwitchEngine: (engine: 'latex' | 'typst') => void;
@@ -103,6 +108,9 @@ interface MenuBarProps {
   pandoc?: PandocModel;
   onExportDocx?: () => void;
   onOpenWordExportSetup?: () => void;
+  terminalOpen?: boolean;
+  onToggleTerminal?: () => void;
+  onOpenAssistantWizard?: () => void;
 }
 
 export const MenuBar: React.FC<MenuBarProps> = ({
@@ -127,6 +135,8 @@ export const MenuBar: React.FC<MenuBarProps> = ({
   sidebarOpen,
   onToggleSidebar,
   onToggleSearch,
+  onToggleComments,
+  onAddComment,
   onToggleOutline,
   engine,
   onSwitchEngine,
@@ -157,6 +167,9 @@ export const MenuBar: React.FC<MenuBarProps> = ({
   pandoc,
   onExportDocx,
   onOpenWordExportSetup,
+  terminalOpen = false,
+  onToggleTerminal,
+  onOpenAssistantWizard,
 }) => {
   const { t } = useTranslation(['menu', 'common']);
   const resolvedHasProjectFolder = hasProjectFolder ?? hasOpenProject;
@@ -781,6 +794,24 @@ export const MenuBar: React.FC<MenuBarProps> = ({
 
             <button
               type="button"
+              className={`menu-dropdown-item ${hasOpenProject && terminalOpen ? 'menu-dropdown-item-checked' : ''}`}
+              disabled={!hasOpenProject || !onToggleTerminal}
+              onClick={() => { onToggleTerminal?.(); closeMenu(); }}
+            >
+              <div className="menu-item-left">
+                <span className="menu-item-icon" aria-hidden="true">
+                  <Terminal size={14} />
+                </span>
+                <span>{t('menu:view.toggleTerminal')}</span>
+              </div>
+              <div className="menu-item-right">
+                {renderShortcut(keymaps['view.toggleTerminal'])}
+                {hasOpenProject && terminalOpen && <Check size={14} className="menu-check-icon" />}
+              </div>
+            </button>
+
+            <button
+              type="button"
               className="menu-dropdown-item"
               disabled={!resolvedHasProjectFolder}
               onClick={() => { onToggleSearch?.(); closeMenu(); }}
@@ -807,6 +838,35 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                 <span>{t('menu:view.outline')}</span>
               </div>
               {renderShortcut(keymaps['view.focusOutline'])}
+            </button>
+
+            <button
+              type="button"
+              className="menu-dropdown-item"
+              disabled={!resolvedHasProjectFolder}
+              onClick={() => { onToggleComments?.(); closeMenu(); }}
+            >
+              <div className="menu-item-left">
+                <span className="menu-item-icon" aria-hidden="true">
+                  <MessageSquareText size={14} />
+                </span>
+                <span>{t('menu:view.comments')}</span>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              className="menu-dropdown-item"
+              disabled={!resolvedHasProjectFolder || !resolvedHasActiveSourceEditor}
+              onClick={() => { onAddComment?.(); closeMenu(); }}
+            >
+              <div className="menu-item-left">
+                <span className="menu-item-icon" aria-hidden="true">
+                  <MessageSquarePlus size={14} />
+                </span>
+                <span>{t('menu:view.addComment')}</span>
+              </div>
+              {renderShortcut(keymaps['review.addComment'])}
             </button>
 
             <div className="menu-divider" />
@@ -1076,6 +1136,20 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                 </div>
               </button>
             )}
+
+            <button
+              type="button"
+              className="menu-dropdown-item"
+              disabled={!hasOpenProject || !onOpenAssistantWizard}
+              onClick={() => { onOpenAssistantWizard?.(); closeMenu(); }}
+            >
+              <div className="menu-item-left">
+                <span className="menu-item-icon" aria-hidden="true">
+                  <Sparkles size={14} />
+                </span>
+                <span>{t('menu:tools.configureAssistants')}</span>
+              </div>
+            </button>
 
             <div className="menu-divider" />
 

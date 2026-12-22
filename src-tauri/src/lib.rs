@@ -3,7 +3,7 @@ pub mod commands;
 pub mod compiler;
 pub mod export;
 
-pub use sciencebatch_core::{diagnostics, ffi, fs, types};
+pub use sciencebatch_core::{comments, completion, diagnostics, ffi, fs, outline, sourcemap, types};
 
 pub use commands::compile::CompilerManager;
 pub use compiler::run_compiler_worker;
@@ -26,6 +26,7 @@ pub fn run() {
         })
         .manage(CompilerManager::new())
         .manage(commands::workspace::WorkspaceCompileJobs::default())
+        .manage(commands::terminal::TerminalManager::new())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
@@ -35,6 +36,11 @@ pub fn run() {
             commands::compile::compile_latex,
             commands::compile::cancel_compilation,
             commands::compile::save_pdf_to_file,
+            commands::completion::editor_complete,
+            commands::completion::editor_hover,
+            commands::completion::editor_extract_latex_macros,
+            commands::completion::editor_extract_bibtex_keys,
+            commands::completion::editor_parse_outline,
             commands::workspace::workspace_automation_ready,
             commands::workspace::workspace_automation_reply,
             commands::workspace::workspace_validate_root,
@@ -99,6 +105,23 @@ pub fn run() {
             commands::git_auth::start_gitlab_pkce_flow,
             commands::git_auth::list_git_provider_repositories,
             commands::git_auth::create_git_provider_repository,
+            commands::comments::list_project_comments,
+            commands::comments::create_comment_thread,
+            commands::comments::reply_comment_thread,
+            commands::comments::edit_comment_message,
+            commands::comments::set_comment_thread_status,
+            commands::comments::delete_comment_thread,
+            commands::comments::delete_comment_message,
+            commands::comments::reconcile_project_comments,
+            commands::comments::get_default_comment_author,
+            commands::terminal::terminal_spawn,
+            commands::terminal::terminal_write,
+            commands::terminal::terminal_resize,
+            commands::terminal::terminal_kill,
+            commands::terminal::terminal_kill_for_project,
+            commands::assistants::assistant_detect_environment,
+            commands::assistants::assistant_preview_setup,
+            commands::assistants::assistant_apply_setup,
         ])
         .build(tauri::generate_context!())
         .expect("failed to build ScienceBatch application");
@@ -106,6 +129,9 @@ pub fn run() {
         if let tauri::RunEvent::ExitRequested { api, .. } = event {
             use tauri::Manager;
 
+            app_handle
+                .state::<commands::terminal::TerminalManager>()
+                .kill_all();
             let jobs = app_handle
                 .state::<commands::workspace::WorkspaceCompileJobs>()
                 .inner()

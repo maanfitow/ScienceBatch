@@ -10,7 +10,14 @@ import { DocumentOutlineView } from './DocumentOutlineView';
 import { GitStatusView } from './GitStatusView';
 import { RemotePanel } from './RemotePanel';
 import { DependenciesPanel } from './DependenciesPanel';
+import { CommentsPanel } from './CommentsPanel';
+import { TerminalPanel } from '../terminal';
 import type { useProjectResources } from '../../hooks/useProjectResources';
+import type { UseTerminalResult } from '../../hooks/useTerminal';
+import type { UseAssistantsResult } from '../../hooks/useAssistants';
+import type { AssistantId } from '../../types';
+import { toProjectRelativePath, type UseCommentsResult } from '../../hooks/useComments';
+import type { CommentThread } from '../../types/comments';
 
 interface WorkspaceSidebarProps {
   // FileTree Props
@@ -51,6 +58,16 @@ interface WorkspaceSidebarProps {
   onResetToDefaults: () => void;
   onSplitRatioChange: (ratio: number) => void;
   resources?: ReturnType<typeof useProjectResources>;
+  comments?: UseCommentsResult;
+  hasActiveSourceEditor?: boolean;
+  onRequestAddComment?: () => void;
+  onJumpToCommentThread?: (thread: CommentThread) => void;
+  terminal?: UseTerminalResult;
+  assistants?: UseAssistantsResult;
+  terminalFontFamily?: string;
+  terminalFontSize?: number;
+  onToggleTerminalDock?: () => void;
+  onOpenAssistantSetup?: (assistantId?: AssistantId) => void;
 }
 
 export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
@@ -87,6 +104,16 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
   onResetToDefaults,
   onSplitRatioChange,
   resources,
+  comments,
+  hasActiveSourceEditor = false,
+  onRequestAddComment,
+  onJumpToCommentThread,
+  terminal,
+  assistants,
+  terminalFontFamily = '',
+  terminalFontSize = 14,
+  onToggleTerminalDock,
+  onOpenAssistantSetup,
 }) => {
   const { t } = useTranslation(['sidebar', 'common']);
   const isSplit = Boolean(isOpen && activeTopTool && activeBottomTool);
@@ -131,6 +158,29 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
             />
           </div>
         );
+
+      case 'comments':
+        return comments ? (
+          <div className="sidebar-tool-panel-content">
+            <CommentsPanel
+              comments={comments}
+              projectRoot={projectRoot}
+              activeRelativeFilePath={toProjectRelativePath(projectRoot, activeFilePath)}
+              activeSourceCode={sourceCode}
+              hasActiveSourceEditor={hasActiveSourceEditor}
+              onRequestAddComment={() => onRequestAddComment?.()}
+              onJumpToThread={(thread) => {
+                if (onJumpToCommentThread) {
+                  onJumpToCommentThread(thread);
+                } else {
+                  comments.setActiveThreadId(thread.id);
+                  onSelectLine(thread.anchor.startLine, thread.filePath);
+                }
+              }}
+              onClose={() => onCloseTool(slot)}
+            />
+          </div>
+        ) : null;
 
       case 'outline':
         return (
@@ -188,6 +238,22 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
           )
           : <div className="sidebar-tool-panel-content">{t('sidebar:workspace.openProjectDependencies')}</div>;
 
+      case 'terminal':
+        return terminal && assistants ? (
+          <div className="sidebar-tool-panel-content">
+            <TerminalPanel
+              terminal={terminal}
+              assistants={assistants}
+              projectRoot={projectRoot}
+              fontFamily={terminalFontFamily}
+              fontSize={terminalFontSize}
+              onToggleDock={onToggleTerminalDock}
+              onClose={() => onCloseTool(slot)}
+              onOpenSetupModal={(assistantId) => onOpenAssistantSetup?.(assistantId)}
+            />
+          </div>
+        ) : null;
+
       default:
         return null;
     }
@@ -205,6 +271,8 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
         onMoveTool={onMoveTool}
         onResetToDefaults={onResetToDefaults}
         isOpen={isOpen}
+        commentsOpenCount={comments?.openCount ?? 0}
+        terminalRunningCount={terminal?.runningCount ?? 0}
       />
 
       {/* 2. Tool Content Panels (If open and tool selected) */}

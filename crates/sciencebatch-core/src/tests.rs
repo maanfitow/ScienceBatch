@@ -648,6 +648,10 @@ fn test_ffi_capabilities_and_invalid_json_error() {
     assert_eq!(caps.typst, cfg!(feature = "typst"));
     assert_eq!(caps.latex_tectonic, cfg!(feature = "latex-tectonic"));
     assert_eq!(caps.worker_subprocess, cfg!(feature = "worker-subprocess"));
+    assert!(caps.completion);
+    assert!(caps.comments);
+    assert!(caps.sourcemap);
+    assert!(caps.outline);
 
     let caps_json = core_capabilities_json();
     let decoded: serde_json::Value = serde_json::from_str(&caps_json).unwrap();
@@ -657,4 +661,552 @@ fn test_ffi_capabilities_and_invalid_json_error() {
     let err_resp: CompileResponse = serde_json::from_str(&err_json).unwrap();
     assert!(!err_resp.success);
     assert!(!err_resp.errors.is_empty());
+}
+
+#[test]
+fn test_ffi_comments_sourcemap_and_outline_json_roundtrips() {
+    use crate::comments::{CommentAuthorKind, CommentThread, CommentThreadStatus, CommentsStore};
+    use crate::ffi::{
+        create_comment_thread_json, delete_comment_message_json, delete_comment_thread_json,
+        edit_comment_message_json, find_pdf_locations_json, find_source_location_json,
+        list_project_comments_json, parse_document_outline_json, reconcile_project_comments_json,
+        rename_comment_file_paths_json, reply_comment_thread_json, set_comment_thread_status_json,
+        FfiResult,
+    };
+    use crate::outline::OutlineResponse;
+    use crate::sourcemap::{PdfTargetBox, SourceHit};
+    use crate::types::{PdfSourceBox, PdfSourceMap, PdfSourcePage};
+
+    // Package A: Comments CRUD + reconcile + rename + invalid JSON safety
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().to_string_lossy().to_string();
+    std::fs::write(dir.path().join("main.tex"), "line 1\nTarget quote\nline 3\n").unwrap();
+
+    let invalid_res: FfiResult<CommentsStore> =
+        serde_json::from_str(&list_project_comments_json("{bad")).unwrap();
+    assert!(!invalid_res.ok);
+    assert!(invalid_res.error.unwrap().contains("comments.invalid_request"));
+
+    let created_json = create_comment_thread_json(
+        &serde_json::json!({
+            "projectRoot": root,
+            "input": {
+                "filePath": "main.tex",
+                "startLine": 2,
+                "quote": "Target quote",
+                "author": "Reviewer",
+                "authorKind": "user",
+                "body": "Initial note"
+            }
+        })
+        .to_string(),
+    );
+    let created: FfiResult<CommentThread> = serde_json::from_str(&created_json).unwrap();
+    assert!(created.ok, "{:?}", created.error);
+    let thread = created.data.unwrap();
+    let first_msg_id = thread.messages[0].id.clone();
+
+    let replied: FfiResult<CommentThread> = serde_json::from_str(&reply_comment_thread_json(
+        &serde_json::json!({
+            "projectRoot": root,
+            "threadId": thread.id,
+            "author": "Author",
+            "authorKind": CommentAuthorKind::Agent,
+            "body": "Reply text"
+        })
+        .to_string(),
+    ))
+    .unwrap();
+    assert!(replied.ok);
+    let reply_id = replied.data.unwrap().messages[1].id.clone();
+
+    let edited: FfiResult<CommentThread> = serde_json::from_str(&edit_comment_message_json(
+        &serde_json::json!({
+            "projectRoot": root,
+            "threadId": thread.id,
+            "messageId": first_msg_id,
+            "body": "Updated note"
+        })
+        .to_string(),
+    ))
+    .unwrap();
+    assert_eq!(edited.data.unwrap().messages[0].body, "Updated note");
+
+    let resolved: FfiResult<CommentThread> = serde_json::from_str(&set_comment_thread_status_json(
+        &serde_json::json!({
+            "projectRoot": root,
+            "threadId": thread.id,
+            "status": CommentThreadStatus::Resolved
+        })
+        .to_string(),
+    ))
+    .unwrap();
+    assert_eq!(resolved.data.unwrap().status, CommentThreadStatus::Resolved);
+
+    let reconciled: FfiResult<Vec<CommentThread>> =
+        serde_json::from_str(&reconcile_project_comments_json(
+            &serde_json::json!({
+                "projectRoot": root,
+                "filePath": "main.tex",
+                "content": "line 1\ninserted\nTarget quote\nline 3\n",
+                "persist": true
+            })
+            .to_string(),
+        ))
+        .unwrap();
+    assert_eq!(reconciled.data.unwrap()[0].anchor.start_line, 3);
+
+    let renamed: FfiResult<usize> = serde_json::from_str(&rename_comment_file_paths_json(
+        &serde_json::json!({
+            "projectRoot": root,
+            "oldPath": "main.tex",
+            "newPath": "chapters/main.tex"
+        })
+        .to_string(),
+    ))
+    .unwrap();
+    assert_eq!(renamed.data, Some(1));
+
+    let del_msg: FfiResult<Option<CommentThread>> =
+        serde_json::from_str(&delete_comment_message_json(
+            &serde_json::json!({
+                "projectRoot": root,
+                "threadId": thread.id,
+                "messageId": reply_id
+            })
+            .to_string(),
+        ))
+        .unwrap();
+    assert_eq!(del_msg.data.unwrap().unwrap().messages.len(), 1);
+
+    let del_thread: FfiResult<()> = serde_json::from_str(&delete_comment_thread_json(
+        &serde_json::json!({
+            "projectRoot": root,
+            "threadId": thread.id
+        })
+        .to_string(),
+    ))
+    .unwrap();
+    assert!(del_thread.ok);
+
+    // Package B: Sourcemap bidirectional FFI JSON
+    let map = PdfSourceMap {
+        files: vec!["main.typ".to_string()],
+        pages: vec![PdfSourcePage {
+            page: 1,
+            width_pt: 595.0,
+            height_pt: 842.0,
+            boxes: vec![PdfSourceBox {
+                x: 10.0,
+                y: 20.0,
+                w: 100.0,
+                h: 20.0,
+                file_idx: 0,
+                line: 7,
+                column: Some(3),
+                level: 0,
+            }],
+        }],
+    };
+    let hit: Option<SourceHit> = serde_json::from_str(&find_source_location_json(
+        &serde_json::json!({
+            "sourceMap": map,
+            "pageNum": 1,
+            "xPt": 25.0,
+            "yPt": 25.0
+        })
+        .to_string(),
+    ))
+    .unwrap();
+    assert_eq!(hit.unwrap().line, 7);
+    assert_eq!(find_source_location_json("{bad"), "null");
+
+    let boxes: Vec<PdfTargetBox> = serde_json::from_str(&find_pdf_locations_json(
+        &serde_json::json!({
+            "sourceMap": map,
+            "file": "main.typ",
+            "line": 7
+        })
+        .to_string(),
+    ))
+    .unwrap();
+    assert_eq!(boxes.len(), 1);
+    assert_eq!(find_pdf_locations_json("{bad"), "[]");
+
+    // Package C: Outline FFI JSON
+    let outline_resp: OutlineResponse = serde_json::from_str(&parse_document_outline_json(
+        &serde_json::json!({
+            "engine": "typst",
+            "source": "= Intro\n== Details\n",
+            "filePath": "main.typ",
+            "fileName": "main.typ",
+            "cursorLine": 2
+        })
+        .to_string(),
+    ))
+    .unwrap();
+    assert_eq!(outline_resp.items.len(), 2);
+    assert_eq!(outline_resp.tree.len(), 1);
+    assert_eq!(outline_resp.active_id, Some(outline_resp.items[1].id.clone()));
+
+    let invalid_outline: OutlineResponse =
+        serde_json::from_str(&parse_document_outline_json("{bad")).unwrap();
+    assert!(invalid_outline.items.is_empty());
+}
+
+#[test]
+fn test_comments_empty_project_read_creates_no_directory() {
+    use crate::comments::{load_comments, list_comments, COMMENTS_DIR_NAME};
+
+    let project = tempfile::tempdir().unwrap();
+    let store = load_comments(project.path()).unwrap();
+    assert_eq!(store.schema_version, 1);
+    assert!(store.threads.is_empty());
+    assert!(
+        !project.path().join(COMMENTS_DIR_NAME).exists(),
+        ".sciencebatch/ must not be created on read"
+    );
+
+    let listed = list_comments(project.path(), None, None).unwrap();
+    assert!(listed.threads.is_empty());
+    assert!(!project.path().join(COMMENTS_DIR_NAME).exists());
+}
+
+#[test]
+fn test_comments_path_normalization_and_traversal_rejection() {
+    use crate::comments::normalize_comment_file_path;
+
+    assert_eq!(
+        normalize_comment_file_path(r".\chapters\intro.tex").unwrap(),
+        "chapters/intro.tex"
+    );
+    assert_eq!(
+        normalize_comment_file_path("./main.tex").unwrap(),
+        "main.tex"
+    );
+
+    for bad in [
+        "",
+        "   ",
+        ".",
+        "./",
+        "/etc/passwd",
+        "\\Windows\\System32",
+        "C:\\paper\\main.tex",
+        "../secret.tex",
+        "chapters/../../secret.tex",
+        "chapters/a\0b.tex",
+    ] {
+        let err = normalize_comment_file_path(bad).unwrap_err();
+        assert!(
+            err.starts_with("comments.invalid_path:"),
+            "expected comments.invalid_path for {bad:?}, got {err}"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn test_comments_rejects_symlink_storage() {
+    use crate::comments::{load_comments, save_comments, CommentsStore, COMMENTS_DIR_NAME, COMMENTS_FILE_NAME};
+
+    let project = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    std::os::unix::fs::symlink(outside.path(), project.path().join(COMMENTS_DIR_NAME)).unwrap();
+
+    let err = load_comments(project.path()).unwrap_err();
+    assert!(err.starts_with("comments.invalid_path:"), "got {err}");
+
+    let project2 = tempfile::tempdir().unwrap();
+    std::fs::create_dir(project2.path().join(COMMENTS_DIR_NAME)).unwrap();
+    std::fs::write(outside.path().join("target.json"), "{}").unwrap();
+    std::os::unix::fs::symlink(
+        outside.path().join("target.json"),
+        project2.path().join(COMMENTS_DIR_NAME).join(COMMENTS_FILE_NAME),
+    )
+    .unwrap();
+    let err2 = save_comments(project2.path(), &CommentsStore::default()).unwrap_err();
+    assert!(err2.starts_with("comments.invalid_path:"), "got {err2}");
+}
+
+#[test]
+fn test_comments_full_crud_and_last_message_cleanup() {
+    use crate::comments::{
+        add_comment_thread, delete_comment_message, delete_comment_thread, edit_comment_message,
+        list_comments, reply_comment_thread, set_comment_thread_status, CommentAuthorKind,
+        CommentThreadStatus, CreateCommentThreadInput, COMMENTS_DIR_NAME, COMMENTS_RELATIVE_PATH,
+    };
+
+    let project = tempfile::tempdir().unwrap();
+    std::fs::write(
+        project.path().join("main.tex"),
+        "Line 1\nLine 2\nTarget line 3\nLine 4\n",
+    )
+    .unwrap();
+
+    let created = add_comment_thread(
+        project.path(),
+        CreateCommentThreadInput {
+            file_path: "./main.tex".into(),
+            start_line: 3,
+            end_line: Some(3),
+            start_column: None,
+            end_column: None,
+            quote: None,
+            content_override: None,
+            author: "Reviewer".into(),
+            author_kind: CommentAuthorKind::User,
+            body: "Clarify this claim.".into(),
+        },
+    )
+    .unwrap();
+    assert_eq!(created.file_path, "main.tex");
+    assert_eq!(created.status, CommentThreadStatus::Open);
+    assert_eq!(created.anchor.quote, "Target line 3");
+    assert_eq!(created.anchor.context_before, "Line 1\nLine 2");
+    assert_eq!(created.anchor.context_after, "Line 4");
+    assert!(created.created_at.ends_with('Z'));
+    assert!(project.path().join(COMMENTS_RELATIVE_PATH).exists());
+
+    let replied = reply_comment_thread(
+        project.path(),
+        &created.id,
+        "AI Assistant",
+        CommentAuthorKind::Agent,
+        "Added citation.",
+    )
+    .unwrap();
+    assert_eq!(replied.messages.len(), 2);
+    let reply_id = replied.messages[1].id.clone();
+
+    let edited = edit_comment_message(
+        project.path(),
+        &created.id,
+        &reply_id,
+        "Added Einstein (1905) citation.",
+    )
+    .unwrap();
+    assert_eq!(edited.messages[1].body, "Added Einstein (1905) citation.");
+    assert!(edited.messages[1].updated_at.is_some());
+
+    let resolved =
+        set_comment_thread_status(project.path(), &created.id, CommentThreadStatus::Resolved)
+            .unwrap();
+    assert_eq!(resolved.status, CommentThreadStatus::Resolved);
+
+    let open_only = list_comments(project.path(), Some("main.tex"), Some(CommentThreadStatus::Open)).unwrap();
+    assert!(open_only.threads.is_empty());
+
+    let resolved_only =
+        list_comments(project.path(), Some("main.tex"), Some(CommentThreadStatus::Resolved))
+            .unwrap();
+    assert_eq!(resolved_only.threads.len(), 1);
+
+    // Delete reply -> thread remains with 1 message.
+    let remaining = delete_comment_message(project.path(), &created.id, &reply_id).unwrap();
+    assert!(remaining.is_some());
+    assert_eq!(remaining.unwrap().messages.len(), 1);
+
+    // Delete last message -> thread is removed and empty .sciencebatch/ is cleaned up.
+    let first_msg_id = created.messages[0].id.clone();
+    let after_last = delete_comment_message(project.path(), &created.id, &first_msg_id).unwrap();
+    assert!(after_last.is_none());
+    assert!(!project.path().join(COMMENTS_RELATIVE_PATH).exists());
+    assert!(!project.path().join(COMMENTS_DIR_NAME).exists());
+
+    // Create another and delete via delete_comment_thread.
+    let created2 = add_comment_thread(
+        project.path(),
+        CreateCommentThreadInput {
+            file_path: "main.tex".into(),
+            start_line: 1,
+            end_line: None,
+            start_column: None,
+            end_column: None,
+            quote: None,
+            content_override: None,
+            author: "Reviewer".into(),
+            author_kind: CommentAuthorKind::User,
+            body: "Second note".into(),
+        },
+    )
+    .unwrap();
+    delete_comment_thread(project.path(), &created2.id).unwrap();
+    assert!(!project.path().join(COMMENTS_DIR_NAME).exists());
+}
+
+#[test]
+fn test_comments_anchor_reconciliation_cases() {
+    use crate::comments::{
+        capture_anchor_from_content, reconcile_thread_anchor, CommentAnchor,
+    };
+
+    // 1. Empty quote clamping + empty file detached handling.
+    let mut empty_quote_anchor = CommentAnchor {
+        start_line: 10,
+        end_line: 12,
+        start_column: None,
+        end_column: None,
+        quote: "   ".into(),
+        context_before: String::new(),
+        context_after: String::new(),
+        detached: false,
+    };
+    reconcile_thread_anchor(&mut empty_quote_anchor, "a\nb\nc\n");
+    assert_eq!(empty_quote_anchor.start_line, 3);
+    assert_eq!(empty_quote_anchor.end_line, 3);
+    assert!(!empty_quote_anchor.detached);
+
+    reconcile_thread_anchor(&mut empty_quote_anchor, "");
+    assert!(empty_quote_anchor.detached);
+    assert_eq!(empty_quote_anchor.start_line, 1);
+
+    // 2. Exact span match stays put.
+    let initial_doc = "intro\nalpha\ntarget line\nomega\noutro\n";
+    let mut anchor = capture_anchor_from_content(initial_doc, 3, Some(3), None, None, None).unwrap();
+    assert!(!reconcile_thread_anchor(&mut anchor, initial_doc));
+    assert_eq!((anchor.start_line, anchor.end_line, anchor.detached), (3, 3, false));
+
+    // 3. Duplicate quote lines scored by surrounding context + distance tie-break.
+    let dup_doc = "\
+intro
+other
+changed line
+target line
+other2
+prep1
+intro
+alpha
+target line
+omega
+outro
+intro
+alpha
+target line
+omega
+outro
+";
+    // Moving from line 3: line 4 has no matching context (score 0),
+    // line 9 and line 14 both match context_before ("intro\nalpha", +2) and context_after ("omega\noutro", +2),
+    // and line 9 is closer to 3 than line 14.
+    assert!(reconcile_thread_anchor(&mut anchor, dup_doc));
+    assert_eq!((anchor.start_line, anchor.end_line, anchor.detached), (9, 9, false));
+
+    // 4. Context-only bracket fallback when quoted text was rewritten (<= 20 lines between contexts).
+    let bracket_doc = "intro\nalpha\nrewritten line A\nrewritten line B\nomega\noutro\n";
+    let mut bracket_anchor = capture_anchor_from_content(
+        "intro\nalpha\nold target\nomega\noutro\n",
+        3,
+        Some(3),
+        None,
+        None,
+        None,
+    )
+    .unwrap();
+    assert!(reconcile_thread_anchor(&mut bracket_anchor, bracket_doc));
+    assert_eq!(
+        (bracket_anchor.start_line, bracket_anchor.end_line, bracket_anchor.detached),
+        (3, 4, false)
+    );
+
+    // 5. Orphaned fallback sets detached = true and clamps lines without dropping.
+    let mut orphan_anchor = capture_anchor_from_content(
+        "ctx1\nctx2\nvanished\nctx3\nctx4\n",
+        3,
+        Some(3),
+        None,
+        None,
+        None,
+    )
+    .unwrap();
+    assert!(reconcile_thread_anchor(&mut orphan_anchor, "only one line\n"));
+    assert_eq!(
+        (orphan_anchor.start_line, orphan_anchor.end_line, orphan_anchor.detached),
+        (1, 1, true)
+    );
+}
+
+#[test]
+fn test_comments_rename_file_paths_for_file_and_directory_prefix() {
+    use crate::comments::{
+        add_comment_thread, list_comments, rename_comment_file_paths, CommentAuthorKind,
+        CreateCommentThreadInput,
+    };
+
+    let project = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(project.path().join("chapters/sub")).unwrap();
+    std::fs::write(project.path().join("chapters/intro.tex"), "hello\n").unwrap();
+    std::fs::write(project.path().join("chapters/sub/part.tex"), "world\n").unwrap();
+    std::fs::write(project.path().join("chapters_extra.tex"), "stay\n").unwrap();
+
+    add_comment_thread(
+        project.path(),
+        CreateCommentThreadInput {
+            file_path: "chapters/intro.tex".into(),
+            start_line: 1,
+            end_line: None,
+            start_column: None,
+            end_column: None,
+            quote: None,
+            content_override: None,
+            author: "User".into(),
+            author_kind: CommentAuthorKind::User,
+            body: "Intro note".into(),
+        },
+    )
+    .unwrap();
+    add_comment_thread(
+        project.path(),
+        CreateCommentThreadInput {
+            file_path: "chapters/sub/part.tex".into(),
+            start_line: 1,
+            end_line: None,
+            start_column: None,
+            end_column: None,
+            quote: None,
+            content_override: None,
+            author: "User".into(),
+            author_kind: CommentAuthorKind::User,
+            body: "Sub note".into(),
+        },
+    )
+    .unwrap();
+    add_comment_thread(
+        project.path(),
+        CreateCommentThreadInput {
+            file_path: "chapters_extra.tex".into(),
+            start_line: 1,
+            end_line: None,
+            start_column: None,
+            end_column: None,
+            quote: None,
+            content_override: None,
+            author: "User".into(),
+            author_kind: CommentAuthorKind::User,
+            body: "Unrelated note".into(),
+        },
+    )
+    .unwrap();
+
+    // Rename single file.
+    let updated_single =
+        rename_comment_file_paths(project.path(), "chapters/intro.tex", "chapters/overview.tex")
+            .unwrap();
+    assert_eq!(updated_single, 1);
+
+    // Rename directory prefix (must not touch chapters_extra.tex).
+    let updated_dir =
+        rename_comment_file_paths(project.path(), "chapters", "sections").unwrap();
+    assert_eq!(updated_dir, 2);
+
+    let all = list_comments(project.path(), None, None).unwrap();
+    let paths: Vec<_> = all.threads.iter().map(|t| t.file_path.as_str()).collect();
+    assert_eq!(
+        paths,
+        vec![
+            "chapters_extra.tex",
+            "sections/overview.tex",
+            "sections/sub/part.tex",
+        ]
+    );
 }

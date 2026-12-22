@@ -53,6 +53,7 @@ import {
 import { clientPointToPdfPoint } from './pdfSourceMapHelpers';
 import type { WritingEditorBridge, WritingEditorState } from '../types/writing';
 import type { AutomationEditorBridge } from '../types/automation';
+import type { CommentThread } from '../types/comments';
 import { DEFAULT_KEYMAPS, formatBindingForDisplay } from '../settings/keymaps';
 import type {
   EditorAutoClosingMode,
@@ -103,6 +104,16 @@ interface WorkspaceTabsProps {
   smoothScrolling?: boolean;
   cursorSmoothCaretAnimation?: EditorSmoothCaretMode;
   keymaps?: KeymapSettings;
+  commentThreads?: CommentThread[];
+  activeCommentThreadId?: string | null;
+  onRequestAddComment?: (draft: {
+    startLine: number;
+    endLine: number;
+    startColumn?: number;
+    endColumn?: number;
+    quote: string;
+  }) => void;
+  onSelectCommentThread?: (threadId: string) => void;
 }
 
 export const WorkspaceTabs: React.FC<WorkspaceTabsProps> = ({
@@ -112,6 +123,7 @@ export const WorkspaceTabs: React.FC<WorkspaceTabsProps> = ({
   wordWrap, cursorBlinking, cursorStyle, fontFamily, fontSize, lineHeight, letterSpacing,
   fontLigatures, fontWeight, tabSize, lineNumbers, minimap, renderWhitespace, bracketPairColorization,
   autoClosingBrackets, smoothScrolling, cursorSmoothCaretAnimation, keymaps = DEFAULT_KEYMAPS,
+  commentThreads, activeCommentThreadId, onRequestAddComment, onSelectCommentThread,
 }) => {
   const { t } = useTranslation(['sidebar', 'common']);
   const activeTab = tabs.find(tab => tab.id === activeTabId) ?? null;
@@ -226,7 +238,7 @@ export const WorkspaceTabs: React.FC<WorkspaceTabsProps> = ({
       {contextMenu && selectedTab && <ContextMenu x={contextMenu.x} y={contextMenu.y} actions={closeActions} onClose={() => setContextMenu(null)} />}
       <div className="workspace-tab-content">
         {!activeTab ? <div className="workspace-empty">{t('sidebar:tabs.emptyState')}</div> : activeTab.kind === 'source' ? (
-          <EditorView value={sourceCode} onChange={onChange} errors={errors} warnings={warnings} jumpRequest={jumpRequest} engine={engine} activeFilePath={activeFilePath} readOnly={readOnly} documentId={activeTab.id} openDocumentIds={openDocumentIds} openDocumentIdsKey={tabIds} isScratchpad={isScratchpad} canAddPackages={canAddPackages} onWritingBridgeChange={handleWritingBridgeChange} onAutomationBridgeChange={onAutomationBridgeChange} getDocumentRevision={getDocumentRevision} wordWrap={wordWrap} cursorBlinking={cursorBlinking} cursorStyle={cursorStyle} fontFamily={fontFamily} fontSize={fontSize} lineHeight={lineHeight} letterSpacing={letterSpacing} fontLigatures={fontLigatures} fontWeight={fontWeight} tabSize={tabSize} lineNumbers={lineNumbers} minimap={minimap} renderWhitespace={renderWhitespace} bracketPairColorization={bracketPairColorization} autoClosingBrackets={autoClosingBrackets} smoothScrolling={smoothScrolling} cursorSmoothCaretAnimation={cursorSmoothCaretAnimation} keymaps={keymaps} />
+          <EditorView value={sourceCode} onChange={onChange} errors={errors} warnings={warnings} jumpRequest={jumpRequest} engine={engine} activeFilePath={activeFilePath} readOnly={readOnly} documentId={activeTab.id} openDocumentIds={openDocumentIds} openDocumentIdsKey={tabIds} isScratchpad={isScratchpad} canAddPackages={canAddPackages} onWritingBridgeChange={handleWritingBridgeChange} onAutomationBridgeChange={onAutomationBridgeChange} getDocumentRevision={getDocumentRevision} wordWrap={wordWrap} cursorBlinking={cursorBlinking} cursorStyle={cursorStyle} fontFamily={fontFamily} fontSize={fontSize} lineHeight={lineHeight} letterSpacing={letterSpacing} fontLigatures={fontLigatures} fontWeight={fontWeight} tabSize={tabSize} lineNumbers={lineNumbers} minimap={minimap} renderWhitespace={renderWhitespace} bracketPairColorization={bracketPairColorization} autoClosingBrackets={autoClosingBrackets} smoothScrolling={smoothScrolling} cursorSmoothCaretAnimation={cursorSmoothCaretAnimation} keymaps={keymaps} commentThreads={commentThreads} activeCommentThreadId={activeCommentThreadId} onRequestAddComment={onRequestAddComment} onSelectCommentThread={onSelectCommentThread} />
         ) : activeTab.kind === 'diff' ? (
           <DiffTab path={activeTab.path || ''} projectRoot={projectRoot} repositoryRoot={activeTab.repositoryRoot || projectRoot} />
         ) : (

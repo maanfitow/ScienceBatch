@@ -110,7 +110,7 @@ sciencebatch-cli mcp serve --root /work/paper --root /work/shared-bibliography -
 sciencebatch-cli mcp serve --root /work/paper --allow-resource-download
 ```
 
-Repeat `--root` to grant additional project roots. Without `--root`, the launch directory is the allowed root. `--allow-write` enables MCP `project.create`, `project.apply`, and workspace mutation tools. `--allow-resource-download` enables explicit resource preparation. Both permissions default off. Omitting one does not block read-only project inspection, read, search, preflight diagnostics, or explicit compilation against locally available resources. MCP compile is always a distinct explicit tool request and never runs on save, edit, inspection, or server startup.
+Repeat `--root` to grant additional project roots. Without `--root`, the launch directory is the allowed root. `--allow-write` enables MCP `project.create`, `project.apply`, `comments.add`, `comments.resolve`, and workspace mutation tools. `--allow-resource-download` enables explicit resource preparation. Both permissions default off. Omitting one does not block read-only project inspection, read, search, preflight diagnostics, or explicit compilation against locally available resources. MCP compile is always a distinct explicit tool request and never runs on save, edit, inspection, or server startup.
 
 The public project, compiler, resource, and workspace tool names are:
 
@@ -130,6 +130,9 @@ sciencebatch_resources_list
 sciencebatch_resources_prepare_project
 sciencebatch_workspace_instances
 sciencebatch_workspace
+sciencebatch_comments_list
+sciencebatch_comments_add
+sciencebatch_comments_resolve
 ```
 
 The project resource analyze, plan, and list MCP tools are read-only and never compile. `sciencebatch_resources_prepare_project` requires the server to have been launched with `--allow-resource-download`, plus a fresh `expectedPlanDigest`. The generic live-workspace tool accepts `resources.analyze`, `resources.plan`, `resources.list`, and `resources.prepare_project`; it uses current workspace generation/project-root guards and frontend-captured dirty source overlays, including the resource manifest. Its prepare operation has the same download permission requirement and is cancellable through request cancellation. The internal bridge uses `workspace.resources.*` operation names and a separate `workspace.cancel_resources` route; callers cannot cancel a resource job by guessing a job ID through the MCP workspace tool.
@@ -185,7 +188,13 @@ Allowed exit codes are 0 success (warnings may be present), 1 completed prefligh
 
 Skills prefer the connected MCP operation when available and authorized, then use the CLI for disk projects or the explicitly selected workspace bridge for live buffers. They do not guess project roots, files, active instances, expected hashes, editor revisions, bibliographic facts, or citation references. On a hash/revision/dirty-state conflict, they stop, reread the current state, and replan.
 
-`sciencebatch-review` is read-only by default. `sciencebatch-write` and `sciencebatch-format` only save/apply requested edits and never compile implicitly. `sciencebatch-diagnose` may fix errors when requested but compiles only when the task authorizes it. `sciencebatch-export-pdf` is for explicit compile/export requests. `sciencebatch-bibliography` uses supplied or project-verified sources and never fabricates references. All Skills avoid unrelated Git operations, broad font work, and product Visual/Review modes.
+`sciencebatch-review` is read-only by default (including `sciencebatch_comments_list`) and uses `sciencebatch_comments_add` / `sciencebatch_comments_resolve` only when the user explicitly asks to record or update inline review notes. `sciencebatch-write` and `sciencebatch-format` only save/apply requested edits and never compile implicitly. `sciencebatch-diagnose` may fix errors when requested but compiles only when the task authorizes it. `sciencebatch-export-pdf` is for explicit compile/export requests. `sciencebatch-bibliography` uses supplied or project-verified sources and never fabricates references. All Skills avoid unrelated Git operations, broad font work, and product Visual/Review modes.
+
+## Desktop AI Assistant Setup Wizard & Embedded Terminal
+
+On desktop builds (`v0.9.0`), the embedded Terminal (`View -> Terminal & AI Assistants`, Left Activity Bar `'terminal'`, or optional Bottom Dock) provides a PTY session (`portable-pty` + `xterm.js`) scoped to the active project root alongside a dedicated **AI Assistants & MCP Setup** modal (`Tools -> Configure AI Assistants (MCP & Skills)…`).
+
+The modal detects `agy` (Antigravity), `claude` (Claude Code), `codex` (Codex CLI), `opencode` (OpenCode), `pi` (Pi), and `grok` (Grok CLI) on `PATH`, previews every configuration file diff before writing, lets the author choose **project-local** (`--root <project_root>`) or **global** registration, keeps `--allow-write` and `--allow-resource-download` opt-in (defaulting off), performs non-destructive JSON or comment-preserving TOML merges (while keeping `pi` skills-only), and installs the 8 bundled Agent Skills atomically without requiring Node.js at runtime.
 
 ## Support scope
 

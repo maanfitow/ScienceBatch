@@ -38,12 +38,22 @@ try {
   const release = requestedProfile.includes('--release')
     || (!requestedProfile.includes('--debug') && process.env.TAURI_ENV_DEBUG !== 'true');
   const profile = release ? 'release' : 'debug';
+  if (!release) {
+    const maxGb = process.env.SCIENCEBATCH_RUST_TARGET_MAX_GB || '8';
+    spawnSync(process.execPath, [join(repositoryRoot, 'scripts', 'prune-rust-target.mjs'), '--max-gb', maxGb, '--quiet'], {
+      cwd: repositoryRoot,
+      stdio: 'inherit',
+    });
+  }
   const buildArgs = ['build', '--manifest-path', manifestPath, '--bin', 'sciencebatch-cli'];
   if (target !== host) buildArgs.push('--target', target);
   if (release) buildArgs.push('--release');
 
   // A clean Rust check must not need a previously generated Tauri sidecar.
-  run('cargo', buildArgs, { env: { ...process.env, TAURI_CONFIG: '{"bundle":{"externalBin":[]}}' } });
+  run('cargo', buildArgs, {
+    env: { ...process.env, TAURI_CONFIG: '{"bundle":{"externalBin":[]}}' },
+    stdio: 'inherit',
+  });
 
   const extension = target.includes('windows') ? '.exe' : '';
   const builtCli = target === host

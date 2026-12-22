@@ -34,6 +34,15 @@
     "warningSingular": "{{count}} advertencia",
     "warningPlural": "{{count}} advertencias",
     "cleanCompilation": "Compilación limpia",
+    "notCompiledPill": "Sin compilar",
+    "compileTooltip": "Compilar documento con {{engine}} ({{shortcut}})",
+    "notCompiledTitle": "Aún sin salida de compilación",
+    "notCompiledDescription": "Pulsa {{shortcut}} o haz clic en Compilar para generar el documento e inspeccionar los registros y diagnósticos del compilador.",
+    "compilingTitle": "Compilando documento...",
+    "compilingDescription": "Ejecutando {{engine}} en memoria. Cualquier error o advertencia aparecerá aquí.",
+    "compilationFailed": "Error de compilación",
+    "failedTitle": "La compilación falló",
+    "failedDescription": "El compilador finalizó con un error sin diagnósticos estructurados. Expande el registro completo del compilador abajo para ver los detalles.",
     "copyErrorsTooltip": "Copiar resumen conciso de errores para análisis",
     "copyErrors": "Copiar errores",
     "copiedBang": "¡Copiado!",
@@ -460,6 +469,8 @@
       "includeDocumentation": "Incluir archivo Typst: {{path}}",
       "refDetail": "Destino de referencia cruzada Typst",
       "refDocumentation": "Etiqueta de referencia: <{{label}}>",
+      "citeDetail": "Clave de cita bibliográfica",
+      "citeDocumentation": "Citar entrada: @{{key}}",
       "heading1Detail": "Encabezado de sección de nivel superior",
       "heading1Documentation": "Encabezado de sección de nivel superior con etiqueta de referencia cruzada",
       "heading2Detail": "Encabezado de subsección de segundo nivel",
@@ -1614,5 +1625,13 @@
       "detail": "Generar texto de relleno lorem ipsum",
       "documentation": "Genera texto simulado en latín con el número de palabras especificado."
     }
+  },
+  "comments": {
+    "addCommentAction": "Agregar comentario de revisión",
+    "defaultAuthor": "Revisor",
+    "statusOpen": "Abierto",
+    "statusResolved": "Resuelto",
+    "replyCount_one": "{{count}} respuesta",
+    "replyCount_other": "{{count}} respuestas"
   }
 }

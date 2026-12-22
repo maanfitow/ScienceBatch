@@ -6,7 +6,9 @@ import { FileItem, EngineType } from '../types';
 import { 
   setProjectFiles as setGlobalProjectFiles,
   setProjectCustomCommands,
-  extractMacrosFromSource
+  setProjectBibKeys,
+  extractMacrosFromSource,
+  extractBibKeysFromSource
 } from '../editor/projectContext';
 import { getDefaultLatexSource, isDefaultLatexSource } from '../editor/latexData';
 import { getDefaultTypstSource, isDefaultTypstSource } from '../editor/typstData';
@@ -106,6 +108,26 @@ const sameOpenStyleSources = (left: WorkspaceTab[], right: WorkspaceTab[]): bool
     && Array.from(leftSources).every(([path, content]) => rightSources.get(path) === content);
 };
 
+const collectProjectBibKeys = (diskSources: Map<string, string>, tabs: WorkspaceTab[]): Set<string> => {
+  const sources = new Map(diskSources);
+  for (const tab of tabs) {
+    if (tab.kind === 'source' && tab.path && /\.bib$/i.test(tab.path)) sources.set(tab.path, tab.content);
+  }
+  const keys = new Set<string>();
+  for (const source of sources.values()) for (const key of extractBibKeysFromSource(source)) keys.add(key);
+  return keys;
+};
+
+const sameOpenBibSources = (left: WorkspaceTab[], right: WorkspaceTab[]): boolean => {
+  const bibSources = (tabs: WorkspaceTab[]) => new Map(tabs.flatMap(tab =>
+    tab.kind === 'source' && tab.path && /\.bib$/i.test(tab.path) ? [[tab.path, tab.content] as const] : [],
+  ));
+  const leftSources = bibSources(left);
+  const rightSources = bibSources(right);
+  return leftSources.size === rightSources.size
+    && Array.from(leftSources).every(([path, content]) => rightSources.get(path) === content);
+};
+
 export function useProject({
   compile,
   clearCompilationAndDiagnostics,
@@ -138,6 +160,7 @@ export function useProject({
   const projectConfigRawRef = useRef<string | null>(null);
   const projectDiskMacrosRef = useRef<Set<string>>(new Set());
   const projectDiskStyleSourcesRef = useRef<Map<string, string>>(new Map());
+  const projectDiskBibSourcesRef = useRef<Map<string, string>>(new Map());
   const [worktreeUpdateBusy, setWorktreeUpdateBusyState] = useState(false);
   const workspaceOperationBusy = () => worktreeUpdateBusyRef.current || workspaceExportLeaseRef.current?.active === true;
   const setWorktreeUpdateBusy = useCallback((busy: boolean) => {
@@ -162,6 +185,9 @@ export function useProject({
     setTabsState(next);
     if (!sameOpenStyleSources(previous, next)) {
       setProjectCustomCommands(collectProjectMacros(projectDiskStyleSourcesRef.current, next));
+    }
+    if (!sameOpenBibSources(previous, next)) {
+      setProjectBibKeys(collectProjectBibKeys(projectDiskBibSourcesRef.current, next));
     }
   }, []);
   const setSourceCode = useCallback((content: string) => {
@@ -362,6 +388,26 @@ export function useProject({
         setProjectCustomCommands(new Set());
       }
 
+      // Dynamically scan project bibliography files (.bib) for citation keys
+      const bibFiles = relPaths.filter((f) => f.toLowerCase().endsWith('.bib'));
+      if (bibFiles.length > 0) {
+        const diskBibSources = new Map<string, string>();
+        for (const rel of bibFiles) {
+          const absPath = `${dir}/${rel}`;
+          try {
+            const content = await invoke<string>('read_file_content', { path: absPath });
+            diskBibSources.set(absPath, content);
+          } catch (err) {
+            console.warn(`Failed to scan bibliography file ${rel}:`, err);
+          }
+        }
+        projectDiskBibSourcesRef.current = diskBibSources;
+        setProjectBibKeys(collectProjectBibKeys(diskBibSources, tabsRef.current));
+      } else {
+        projectDiskBibSourcesRef.current = new Map();
+        setProjectBibKeys(collectProjectBibKeys(new Map(), tabsRef.current));
+      }
+
       return files;
     } catch (e) {
       console.error('Failed to list project files:', e);
@@ -392,6 +438,16 @@ export function useProject({
           diskStyleSources.set(`${root}/${rel}`, content);
         } catch (error) {
           console.warn(`Failed to scan macro file ${rel}:`, error);
+        }
+      }
+      const bibFiles = relPaths.filter(path => path.toLowerCase().endsWith('.bib'));
+      const diskBibSources = new Map<string, string>();
+      for (const rel of bibFiles) {
+        try {
+          const content = await invoke<string>('read_file_content', { path: `${root}/${rel}` });
+          diskBibSources.set(`${root}/${rel}`, content);
+        } catch (error) {
+          console.warn(`Failed to scan bibliography file ${rel}:`, error);
         }
       }
       const tabPaths = tabsRef.current.flatMap(tab => {
@@ -434,6 +490,8 @@ export function useProject({
       }
       setTabs(reloaded.tabs);
       setProjectCustomCommands(collectProjectMacros(diskStyleSources, reloaded.tabs));
+      projectDiskBibSourcesRef.current = diskBibSources;
+      setProjectBibKeys(collectProjectBibKeys(diskBibSources, reloaded.tabs));
       activeTabRef.current = reloaded.activeTabId;
       setActiveTabId(reloaded.activeTabId);
       activeSourceTabRef.current = reloaded.activeSourceTabId;
@@ -811,6 +869,12 @@ export function useProject({
     setMainFilePath(null);
     mainFilePathRef.current = null;
     setProjectFiles([]);
+    setGlobalProjectFiles([]);
+    setProjectCustomCommands(new Set());
+    setProjectBibKeys(new Set());
+    projectDiskMacrosRef.current = new Set();
+    projectDiskStyleSourcesRef.current = new Map();
+    projectDiskBibSourcesRef.current = new Map();
     setEngine(chosenEngine);
     const starter = chosenEngine === 'typst' ? getDefaultTypstSource(i18n.language) : getDefaultLatexSource(i18n.language);
     setSourceCodeState(starter);
@@ -874,8 +938,10 @@ export function useProject({
     setProjectFiles([]);
     setGlobalProjectFiles([]);
     setProjectCustomCommands(new Set());
+    setProjectBibKeys(new Set());
     projectDiskMacrosRef.current = new Set();
     projectDiskStyleSourcesRef.current = new Map();
+    projectDiskBibSourcesRef.current = new Map();
     clearCompilationAndDiagnostics();
     onEnterWelcomeMode?.();
   }, [clearCompilationAndDiagnostics, onEnterWelcomeMode, setTabs]);
@@ -1364,6 +1430,10 @@ export function useProject({
       projectDiskStyleSourcesRef.current.set(tab.path, content);
       projectDiskMacrosRef.current = collectProjectMacros(projectDiskStyleSourcesRef.current, []);
       setProjectCustomCommands(collectProjectMacros(projectDiskStyleSourcesRef.current, tabsRef.current));
+    }
+    if (/\.bib$/i.test(tab.path)) {
+      projectDiskBibSourcesRef.current.set(tab.path, content);
+      setProjectBibKeys(collectProjectBibKeys(projectDiskBibSourcesRef.current, tabsRef.current));
     }
     return { ok: true as const, documentId, path: tab.path, revision, saved: true };
   }, [setTabs]);
