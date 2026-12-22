@@ -2,16 +2,121 @@ name: Release
 
 on:
   push:
+    branches:
+      - main
     tags:
       - 'v*'
   workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 permissions:
   contents: write
 
 jobs:
+  prepare:
+    name: Resolve Release Metadata
+    runs-on: ubuntu-24.04
+    outputs:
+      should_release: ${{ steps.meta.outputs.should_release }}
+      publish_release: ${{ steps.meta.outputs.publish_release }}
+      tag: ${{ steps.meta.outputs.tag }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve release metadata
+        id: meta
+        shell: bash
+        run: |
+          VERSION="$(node <<'EOF'
+          const fs = require('node:fs');
+          function readCargoPackageVersion(filePath) {
+            const lines = fs.readFileSync(filePath, 'utf8').split(/\r?\n/);
+            let inPackage = false;
+            for (const line of lines) {
+              const trimmed = line.trim();
+              if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+                inPackage = trimmed === '[package]';
+                continue;
+              }
+              if (inPackage) {
+                const m = trimmed.match(/^version\s*=\s*"([^"]+)"/);
+                if (m) return m[1].trim();
+              }
+            }
+            throw new Error('Missing [package] version in ' + filePath);
+          }
+          const versions = {
+            'package.json': String(JSON.parse(fs.readFileSync('package.json', 'utf8')).version).trim(),
+            'src-tauri/tauri.conf.json': String(JSON.parse(fs.readFileSync('src-tauri/tauri.conf.json', 'utf8')).version).trim(),
+            'src-tauri/Cargo.toml': readCargoPackageVersion('src-tauri/Cargo.toml'),
+            'crates/sciencebatch-core/Cargo.toml': readCargoPackageVersion('crates/sciencebatch-core/Cargo.toml'),
+          };
+          const unique = new Set(Object.values(versions));
+          if (unique.size !== 1) {
+            console.error('Version mismatch across manifests:', JSON.stringify(versions, null, 2));
+            process.exit(1);
+          }
+          const [version] = unique;
+          if (!version || !/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(version)) {
+            console.error('Invalid semantic version:', version);
+            process.exit(1);
+          }
+          process.stdout.write(version);
+          EOF
+          )"
+
+          MANIFEST_TAG="v${VERSION}"
+          SHOULD_RELEASE="false"
+          PUBLISH_RELEASE="false"
+          TAG="${MANIFEST_TAG}"
+
+          if [ "${GITHUB_EVENT_NAME}" = "push" ] && [ "${GITHUB_REF}" = "refs/heads/main" ]; then
+            if git ls-remote --exit-code --tags origin "refs/tags/${MANIFEST_TAG}" >/dev/null 2>&1; then
+              echo "Tag ${MANIFEST_TAG} already exists on origin; skipping automatic release."
+            else
+              echo "Tag ${MANIFEST_TAG} does not exist yet; triggering automatic release from main."
+              SHOULD_RELEASE="true"
+              PUBLISH_RELEASE="true"
+            fi
+          elif [ "${GITHUB_EVENT_NAME}" = "push" ] && [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+            if [ "${TAG}" != "${MANIFEST_TAG}" ]; then
+              echo "Tag ${TAG} does not match manifest version tag ${MANIFEST_TAG}." >&2
+              exit 1
+            fi
+            SHOULD_RELEASE="true"
+            PUBLISH_RELEASE="true"
+          else
+            echo "Manual workflow_dispatch run; building artifacts without publishing a GitHub Release."
+            SHOULD_RELEASE="true"
+            PUBLISH_RELEASE="false"
+          fi
+
+          if [[ "${TAG}" == *-* ]]; then
+            PRERELEASE="true"
+          else
+            PRERELEASE="false"
+          fi
+
+          {
+            echo "should_release=${SHOULD_RELEASE}"
+            echo "publish_release=${PUBLISH_RELEASE}"
+            echo "tag=${TAG}"
+            echo "prerelease=${PRERELEASE}"
+          } >> "${GITHUB_OUTPUT}"
+
+          echo "Resolved: should_release=${SHOULD_RELEASE}, publish_release=${PUBLISH_RELEASE}, tag=${TAG}, prerelease=${PRERELEASE}"
+
   build-linux:
     name: Build Linux (x64)
+    needs: prepare
+    if: needs.prepare.outputs.should_release == 'true'
     runs-on: ubuntu-24.04
 
     steps:
@@ -121,6 +226,8 @@ jobs:
 
   build-windows:
     name: Build Windows (x64)
+    needs: prepare
+    if: needs.prepare.outputs.should_release == 'true'
     runs-on: windows-latest
 
     steps:
@@ -256,7 +363,7 @@ jobs:
           Copy-Item -Path "THIRD_PARTY_LICENSES/PANDOC-GPL-2.0.txt" -Destination $licenseDest -Force
           Copy-Item -Path "THIRD_PARTY_LICENSES/PANDOC-NOTICE.txt" -Destination $licenseDest -Force
 
-          $refLabel = "${{ github.ref_name }}" -replace '[^A-Za-z0-9._-]', '-'
+          $refLabel = "${{ needs.prepare.outputs.tag }}" -replace '[^A-Za-z0-9._-]', '-'
           $zipPath = Join-Path $releaseAssets "ScienceBatch-$refLabel-windows-x64-portable.zip"
           Compress-Archive -Path "$portableStage/*" -DestinationPath $zipPath -Force
 
@@ -272,8 +379,10 @@ jobs:
   release:
     name: Checksums & GitHub Release
     needs:
+      - prepare
       - build-linux
       - build-windows
+    if: needs.prepare.outputs.should_release == 'true'
     runs-on: ubuntu-24.04
 
     steps:
@@ -296,7 +405,7 @@ jobs:
           if ls release-artifacts/*.sig >/dev/null 2>&1; then
             node scripts/generate-updater-manifest.mjs \
               --dir release-artifacts \
-              --tag "${{ github.ref_name }}" \
+              --tag "${{ needs.prepare.outputs.tag }}" \
               --repo "${{ github.repository }}" \
               --output release-artifacts/latest.json \
               --require-signatures
@@ -329,9 +438,11 @@ jobs:
           if-no-files-found: error
 
       - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: needs.prepare.outputs.publish_release == 'true'
         uses: softprops/action-gh-release@v2
         with:
-          prerelease: ${{ contains(github.ref_name, '-') }}
+          tag_name: ${{ needs.prepare.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          prerelease: ${{ needs.prepare.outputs.prerelease == 'true' }}
           generate_release_notes: true
           files: release-artifacts/*
