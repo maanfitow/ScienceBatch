@@ -8,7 +8,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const samplePng = join(repositoryRoot, 'src-tauri/embedded_packages/assets/sample.png');
+const samplePng = join(repositoryRoot, 'crates/sciencebatch-core/embedded_packages/assets/sample.png');
 const intermediateExtensions = new Set(['aux', 'bbl', 'bcf', 'blg', 'fdb_latexmk', 'fls', 'log', 'out', 'run.xml', 'synctex.gz', 'toc']);
 
 function parseArgs(args) {
@@ -134,6 +134,7 @@ async function assertSourceSnapshot(project, before, allowed = new Set()) {
 }
 
 function findStrace() {
+  if (process.platform === 'win32') return undefined;
   const result = spawnSync('sh', ['-lc', 'command -v strace'], { encoding: 'utf8' });
   return result.status === 0 ? result.stdout.trim() : undefined;
 }
@@ -210,9 +211,18 @@ function finishChild(child, timeoutMs = 15_000) {
 }
 
 async function expectSignalCancellation(cliPath, project, timeoutSeconds) {
+  if (process.platform === 'win32') {
+    process.stdout.write('SKIP SIGINT cancellation check: POSIX SIGINT is unavailable on Windows.\n');
+    return;
+  }
   const child = spawnCli(cliPath, ['compile', '--project', project, '--main', 'infinite.tex', '--timeout', String(timeoutSeconds)], project);
-  const workerPids = await waitForWorker(project);
-  assert.ok(workerPids.length, 'infinite TeX compile started an isolated worker');
+  let workerPids = [];
+  if (process.platform === 'linux') {
+    workerPids = await waitForWorker(project);
+    assert.ok(workerPids.length, 'infinite TeX compile started an isolated worker');
+  } else {
+    await new Promise(resolvePromise => setTimeout(resolvePromise, 300));
+  }
   child.kill('SIGINT');
   const result = await finishChild(child, 15_000);
   assert.equal(result.code, 130, `SIGINT exit status, stdout=${result.stdout}, stderr=${result.stderr}`);
@@ -225,8 +235,11 @@ async function expectSignalCancellation(cliPath, project, timeoutSeconds) {
 
 async function expectTimeout(cliPath, project) {
   const child = spawnCli(cliPath, ['compile', '--project', project, '--main', 'infinite.tex', '--timeout', '1'], project);
-  const workerPids = await waitForWorker(project);
-  assert.ok(workerPids.length, 'timeout fixture started an isolated worker');
+  let workerPids = [];
+  if (process.platform === 'linux') {
+    workerPids = await waitForWorker(project);
+    assert.ok(workerPids.length, 'timeout fixture started an isolated worker');
+  }
   const result = await finishChild(child, 15_000);
   assert.equal(result.code, 124, `timeout exit status, stdout=${result.stdout}, stderr=${result.stderr}`);
   const envelope = parseEnvelope(result, 'compile timeout');

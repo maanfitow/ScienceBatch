@@ -10,7 +10,7 @@ use std::collections::HashMap;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use std::io::{Read, Write};
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use std::sync::atomic::{AtomicU64, Ordering};
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -86,7 +86,10 @@ struct TerminalSession {
     master: Arc<Mutex<Box<dyn portable_pty::MasterPty + Send>>>,
     last_size: Mutex<(u16, u16)>,
     writer: Box<dyn Write + Send>,
+    #[cfg(not(windows))]
     child: Arc<Mutex<Box<dyn portable_pty::Child + Send + Sync>>>,
+    #[cfg(windows)]
+    killer: Box<dyn portable_pty::ChildKiller + Send + Sync>,
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -194,7 +197,11 @@ impl TerminalManager {
             .filter(|s| !s.is_empty())
             .map(|raw| {
                 std::fs::canonicalize(raw)
-                    .map(|p| p.to_string_lossy().into_owned())
+                    .map(|p| {
+                        super::assistants::strip_windows_verbatim_prefix(p)
+                            .to_string_lossy()
+                            .into_owned()
+                    })
                     .unwrap_or_else(|_| raw.to_string())
             });
 
@@ -230,7 +237,12 @@ impl TerminalManager {
             .map_err(|err| format!("terminal.spawn_failed: Failed to spawn '{profile}': {err}"))?;
         drop(pair.slave);
 
+        #[cfg(not(windows))]
         let child_arc = Arc::new(Mutex::new(child));
+        #[cfg(windows)]
+        let killer = child.clone_killer();
+        #[cfg(windows)]
+        let mut wait_child = child;
         let mut reader = pair
             .master
             .try_clone_reader()
@@ -244,15 +256,23 @@ impl TerminalManager {
         let session_num = self.next_id.fetch_add(1, Ordering::Relaxed);
         let session_id = format!("term-{session_num}");
 
+        #[cfg(target_os = "linux")]
+        let reader_master = Arc::clone(&master_arc);
+        #[cfg(target_os = "linux")]
+        let reader_child = Arc::clone(&child_arc);
+
         let session = TerminalSession {
             id: session_id.clone(),
             profile: profile.clone(),
             cwd: resolved_cwd_str.clone(),
             project_root: normalized_project_root.clone(),
-            master: Arc::clone(&master_arc),
+            master: master_arc,
             last_size: Mutex::new((cols, rows)),
             writer,
+            #[cfg(not(windows))]
             child: Arc::clone(&child_arc),
+            #[cfg(windows)]
+            killer,
         };
 
         {
@@ -263,6 +283,8 @@ impl TerminalManager {
             if guard.len() >= MAX_SESSIONS {
                 drop(guard);
                 terminate_session(session);
+                #[cfg(windows)]
+                let _ = wait_child.wait();
                 return Err(format!(
                     "terminal.limit_reached: Maximum number of terminal sessions ({MAX_SESSIONS}) reached."
                 ));
@@ -272,13 +294,13 @@ impl TerminalManager {
 
         let sessions_ref = Arc::clone(&self.sessions);
         let thread_session_id = session_id.clone();
-        let reader_master = Arc::clone(&master_arc);
-        let reader_child = Arc::clone(&child_arc);
         let is_shell_profile = profile == "shell";
+        #[cfg(windows)]
+        let (exit_code_tx, exit_code_rx) = std::sync::mpsc::sync_channel::<Option<u32>>(1);
         std::thread::Builder::new()
             .name(format!("terminal-reader-{session_id}"))
             .spawn(move || {
-                let _ = (&reader_master, &reader_child, is_shell_profile, &on_agent_change);
+                let _ = (is_shell_profile, &on_agent_change);
                 #[cfg(target_os = "linux")]
                 let mut last_detected_agent: &'static str = "shell";
                 #[cfg(target_os = "linux")]
@@ -318,15 +340,23 @@ impl TerminalManager {
                     }
                 }
 
+                #[cfg(windows)]
+                let exit_code = exit_code_rx
+                    .recv_timeout(std::time::Duration::from_secs(2))
+                    .ok()
+                    .flatten();
+                #[cfg(not(windows))]
                 let exit_code = child_arc
                     .lock()
                     .ok()
                     .and_then(|mut child| child.wait().ok())
                     .map(|status| status.exit_code());
 
-                if let Ok(mut guard) = sessions_ref.lock() {
-                    guard.remove(&thread_session_id);
-                }
+                let removed = sessions_ref
+                    .lock()
+                    .ok()
+                    .and_then(|mut guard| guard.remove(&thread_session_id));
+                drop(removed);
 
                 on_exit(TerminalExitPayload {
                     session_id: thread_session_id,
@@ -342,6 +372,25 @@ impl TerminalManager {
                 }
                 format!("terminal.spawn_failed: Failed to start PTY reader thread: {err}")
             })?;
+
+        #[cfg(windows)]
+        {
+            let waiter_sessions = Arc::clone(&self.sessions);
+            let waiter_session_id = session_id.clone();
+            let _ = std::thread::Builder::new()
+                .name(format!("terminal-waiter-{session_id}"))
+                .spawn(move || {
+                    let exit_code = wait_child.wait().ok().map(|status| status.exit_code());
+                    let _ = exit_code_tx.send(exit_code);
+                    // Dropping the session closes the ConPTY pseudo-console (ClosePseudoConsole),
+                    // flushing remaining output and signaling EOF to the reader thread.
+                    let removed = waiter_sessions
+                        .lock()
+                        .ok()
+                        .and_then(|mut guard| guard.remove(&waiter_session_id));
+                    drop(removed);
+                });
+        }
 
         Ok(TerminalSessionInfo {
             session_id,
@@ -416,20 +465,35 @@ impl TerminalManager {
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn terminate_session(session: TerminalSession) {
-    let TerminalSession {
-        master,
-        writer,
-        child,
-        ..
-    } = session;
-    if let Ok(mut guard) = child.lock() {
-        let _ = guard.kill();
+    #[cfg(not(windows))]
+    {
+        let TerminalSession {
+            master,
+            writer,
+            child,
+            ..
+        } = session;
+        if let Ok(mut guard) = child.lock() {
+            let _ = guard.kill();
+        }
+        drop(writer);
+        drop(master);
+        if let Ok(mut guard) = child.lock() {
+            let _ = guard.wait();
+        };
     }
-    drop(writer);
-    drop(master);
-    if let Ok(mut guard) = child.lock() {
-        let _ = guard.wait();
-    };
+    #[cfg(windows)]
+    {
+        let TerminalSession {
+            master,
+            writer,
+            mut killer,
+            ..
+        } = session;
+        let _ = killer.kill();
+        drop(writer);
+        drop(master);
+    }
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -449,7 +513,11 @@ fn normalize_project_path(path: &str) -> String {
         return String::new();
     }
     let resolved = std::fs::canonicalize(trimmed)
-        .map(|p| p.to_string_lossy().into_owned())
+        .map(|p| {
+            super::assistants::strip_windows_verbatim_prefix(p)
+                .to_string_lossy()
+                .into_owned()
+        })
         .unwrap_or_else(|_| trimmed.to_string());
     let stripped = resolved.trim_end_matches(['/', '\\']);
     let result = if stripped.is_empty() && !resolved.is_empty() {
@@ -486,12 +554,14 @@ fn resolve_spawn_cwd(cwd: Option<&str>, project_root: Option<&str>) -> Result<Pa
                 .to_string()
         })?;
 
-    let canonical = std::fs::canonicalize(&candidate).map_err(|err| {
-        format!(
-            "terminal.invalid_cwd: Working directory '{}' could not be resolved: {err}",
-            candidate.display()
-        )
-    })?;
+    let canonical = super::assistants::strip_windows_verbatim_prefix(
+        std::fs::canonicalize(&candidate).map_err(|err| {
+            format!(
+                "terminal.invalid_cwd: Working directory '{}' could not be resolved: {err}",
+                candidate.display()
+            )
+        })?,
+    );
     if !canonical.is_dir() {
         return Err(format!(
             "terminal.invalid_cwd: Working directory '{}' is not a directory.",
@@ -521,11 +591,11 @@ pub(crate) fn resolve_default_shell() -> String {
     {
         if let Ok(shell) = std::env::var("SHELL") {
             let trimmed = shell.trim();
-            if !trimmed.is_empty() && Path::new(trimmed).exists() {
+            if !trimmed.is_empty() && std::path::Path::new(trimmed).exists() {
                 return trimmed.to_string();
             }
         }
-        if Path::new("/bin/bash").exists() {
+        if std::path::Path::new("/bin/bash").exists() {
             return "/bin/bash".to_string();
         }
         "/bin/sh".to_string()
@@ -592,6 +662,7 @@ pub(crate) fn resolve_profile_command(
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn basename_lower(token: &str) -> &str {
     let trimmed = token.trim_matches(|c| c == '"' || c == '\'');
     let base = trimmed.rsplit(['/', '\\']).next().unwrap_or(trimmed);
@@ -599,6 +670,7 @@ fn basename_lower(token: &str) -> &str {
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn strip_script_ext(name: &str) -> &str {
     for ext in [".exe", ".cmd", ".bat", ".mjs", ".cjs", ".js"] {
         if let Some(stripped) = name.strip_suffix(ext) {
@@ -609,6 +681,7 @@ fn strip_script_ext(name: &str) -> &str {
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn match_agent_exact_name(name: &str) -> Option<&'static str> {
     match strip_script_ext(name) {
         "agy" => Some("agy"),
@@ -622,6 +695,7 @@ fn match_agent_exact_name(name: &str) -> Option<&'static str> {
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn match_package_marker(token: &str) -> Option<&'static str> {
     if token.contains("@anthropic-ai/claude-code") {
         return Some("claude");
@@ -653,6 +727,7 @@ fn match_package_marker(token: &str) -> Option<&'static str> {
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) fn classify_foreground_agent(comm: &str, cmdline: &str) -> &'static str {
     let comm_norm = comm.trim().to_ascii_lowercase();
     if !comm_norm.is_empty() {
@@ -1094,6 +1169,142 @@ mod tests {
             .expect_err("9th session should fail");
         assert!(limit_err.starts_with("terminal.limit_reached:"));
 
+        manager.kill_all();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn spawn_write_resize_exit_and_kill_lifecycle_on_conpty() {
+        let manager = TerminalManager::new();
+        let temp = tempfile::tempdir().expect("tempdir");
+        let project_dir = temp.path().join("paper");
+        std::fs::create_dir_all(&project_dir).expect("create project dir");
+
+        let shell = resolve_default_shell();
+        let is_cmd = shell
+            .rsplit(['\\', '/'])
+            .next()
+            .unwrap_or(&shell)
+            .eq_ignore_ascii_case("cmd.exe");
+        let one_shot_args = if is_cmd {
+            vec![
+                "/C".to_string(),
+                "echo conpty_ready & echo ROOT=%SCIENCEBATCH_PROJECT_ROOT%".to_string(),
+            ]
+        } else {
+            vec![
+                "-NoProfile".to_string(),
+                "-Command".to_string(),
+                "Write-Output conpty_ready; Write-Output ('ROOT=' + $env:SCIENCEBATCH_PROJECT_ROOT); exit 0".to_string(),
+            ]
+        };
+
+        let (out_tx, out_rx) = mpsc::channel::<TerminalOutputPayload>();
+        let (exit_tx, exit_rx) = mpsc::channel::<TerminalExitPayload>();
+
+        let info = manager
+            .spawn_session_with_emitters(
+                TerminalSpawnRequest {
+                    cwd: None,
+                    project_root: Some(project_dir.to_string_lossy().into_owned()),
+                    cols: Some(100),
+                    rows: Some(30),
+                    profile: Some("shell".to_string()),
+                    args: Some(one_shot_args),
+                },
+                move |payload| {
+                    let _ = out_tx.send(payload);
+                },
+                move |payload| {
+                    let _ = exit_tx.send(payload);
+                },
+                |_| {},
+            )
+            .expect("spawn shell in ConPTY");
+
+        assert!(
+            !info.cwd.starts_with(r"\\?\"),
+            "ConPTY cwd must not contain Windows verbatim prefix: {}",
+            info.cwd
+        );
+
+        // Windows ConPTY created with PSUEDOCONSOLE_INHERIT_CURSOR emits DSR (\x1b[6n)
+        // and blocks until the terminal emulator responds with a cursor position report.
+        let _ = manager.write_to_session(&info.session_id, "\x1b[1;1R");
+
+        let exit_payload = match exit_rx.recv_timeout(Duration::from_secs(15)) {
+            Ok(payload) => payload,
+            Err(err) => {
+                let mut buffered = String::new();
+                while let Ok(chunk) = out_rx.try_recv() {
+                    if let Ok(bytes) = BASE64_STANDARD.decode(&chunk.data_b64) {
+                        buffered.push_str(&String::from_utf8_lossy(&bytes));
+                    }
+                }
+                manager.kill_all();
+                panic!("receive terminal-exit: {err}; captured output: {buffered:?}");
+            }
+        };
+        assert_eq!(exit_payload.session_id, info.session_id);
+        assert_eq!(exit_payload.exit_code, Some(0));
+
+        let mut output_text = String::new();
+        while let Ok(chunk) = out_rx.try_recv() {
+            let bytes = BASE64_STANDARD
+                .decode(&chunk.data_b64)
+                .expect("decode base64 output");
+            output_text.push_str(&String::from_utf8_lossy(&bytes));
+        }
+        assert!(
+            output_text.contains("conpty_ready"),
+            "expected ConPTY output to contain 'conpty_ready', got: {output_text:?}"
+        );
+        assert!(
+            output_text.contains("ROOT="),
+            "expected ConPTY output to contain 'ROOT=', got: {output_text:?}"
+        );
+        assert!(
+            !output_text.contains(r"\\?\"),
+            "SCIENCEBATCH_PROJECT_ROOT must not contain Windows verbatim prefix: {output_text:?}"
+        );
+
+        let (exit_tx2, exit_rx2) = mpsc::channel::<TerminalExitPayload>();
+        let long_lived = manager
+            .spawn_session_with_emitters(
+                TerminalSpawnRequest {
+                    cwd: Some(project_dir.to_string_lossy().into_owned()),
+                    project_root: Some(format!("{}\\", project_dir.display())),
+                    cols: Some(80),
+                    rows: Some(24),
+                    profile: Some("shell".to_string()),
+                    args: None,
+                },
+                |_| {},
+                move |payload| {
+                    let _ = exit_tx2.send(payload);
+                },
+                |_| {},
+            )
+            .expect("spawn interactive ConPTY session");
+
+        let _ = manager.write_to_session(&long_lived.session_id, "\x1b[1;1R");
+
+        manager
+            .resize_session(&long_lived.session_id, 120, 40)
+            .expect("resize session");
+        manager
+            .resize_session(&long_lived.session_id, 120, 40)
+            .expect("duplicate identical resize should be a clean no-op");
+        manager
+            .write_to_session(&long_lived.session_id, "echo alive\r\n")
+            .expect("write to session");
+
+        let killed_count = manager.kill_for_project(&project_dir.to_string_lossy());
+        assert_eq!(killed_count, 1);
+
+        let _ = exit_rx2
+            .recv_timeout(Duration::from_secs(10))
+            .expect("receive exit after kill_for_project");
         manager.kill_all();
     }
 

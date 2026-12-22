@@ -1462,6 +1462,21 @@ fn build_mcp_args(
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub(crate) fn strip_windows_verbatim_prefix(path: PathBuf) -> PathBuf {
+    #[cfg(windows)]
+    {
+        let raw = path.to_string_lossy();
+        if let Some(unc) = raw.strip_prefix(r"\\?\UNC\") {
+            return PathBuf::from(format!(r"\\{unc}"));
+        }
+        if let Some(stripped) = raw.strip_prefix(r"\\?\") {
+            return PathBuf::from(stripped);
+        }
+    }
+    path
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn canonicalize_required_project_root(project_root: Option<&str>) -> Result<PathBuf, String> {
     let raw = project_root
         .map(str::trim)
@@ -1470,9 +1485,9 @@ fn canonicalize_required_project_root(project_root: Option<&str>) -> Result<Path
             "assistant.invalid_project_root: Project root is required for project scope."
                 .to_string()
         })?;
-    let canonical = std::fs::canonicalize(raw).map_err(|err| {
+    let canonical = strip_windows_verbatim_prefix(std::fs::canonicalize(raw).map_err(|err| {
         format!("assistant.invalid_project_root: Invalid project root '{raw}': {err}")
-    })?;
+    })?);
     if !canonical.is_dir() {
         return Err(format!(
             "assistant.invalid_project_root: Project root '{raw}' is not a directory."
@@ -1484,7 +1499,7 @@ fn canonicalize_required_project_root(project_root: Option<&str>) -> Result<Path
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn canonicalize_optional_project_root(project_root: Option<&str>) -> Option<PathBuf> {
     let raw = project_root.map(str::trim).filter(|s| !s.is_empty())?;
-    let canonical = std::fs::canonicalize(raw).ok()?;
+    let canonical = strip_windows_verbatim_prefix(std::fs::canonicalize(raw).ok()?);
     canonical.is_dir().then_some(canonical)
 }
 
@@ -2017,8 +2032,13 @@ args = ["-y", "other-mcp"]
             for scope in ["project", "global"] {
                 let project = create_temp_dir();
                 let home = create_temp_dir();
-                let canonical_project =
-                    std::fs::canonicalize(project.path()).expect("canonical project");
+                let canonical_project = strip_windows_verbatim_prefix(
+                    std::fs::canonicalize(project.path()).expect("canonical project"),
+                );
+                assert!(
+                    !canonical_project.to_string_lossy().starts_with(r"\\?\"),
+                    "canonical project root must not contain Windows verbatim prefix"
+                );
 
                 let req = AssistantSetupRequest {
                     assistant: assistant.to_string(),
@@ -2262,6 +2282,9 @@ args = ["-y", "other-mcp"]
             {
                 let project = create_temp_dir();
                 let home = create_temp_dir();
+                let expected_project = strip_windows_verbatim_prefix(
+                    std::fs::canonicalize(project.path()).expect("canonical project"),
+                );
                 let req = AssistantSetupRequest {
                     assistant: "opencode".to_string(),
                     scope: scope.to_string(),
@@ -2277,7 +2300,7 @@ args = ["-y", "other-mcp"]
                     preview_setup_with_home(&req, Some(home.path())).expect("opencode preview");
                 assert_eq!(preview.files.len(), 1);
                 let expected_config = if scope == "project" {
-                    project.path().join("opencode.json")
+                    expected_project.join("opencode.json")
                 } else {
                     home.path()
                         .join(".config")
@@ -2285,7 +2308,7 @@ args = ["-y", "other-mcp"]
                         .join("opencode.json")
                 };
                 let expected_skills = if scope == "project" {
-                    project.path().join(".opencode").join("skills")
+                    expected_project.join(".opencode").join("skills")
                 } else {
                     home.path()
                         .join(".config")
@@ -2327,6 +2350,9 @@ args = ["-y", "other-mcp"]
             {
                 let project = create_temp_dir();
                 let home = create_temp_dir();
+                let expected_project = strip_windows_verbatim_prefix(
+                    std::fs::canonicalize(project.path()).expect("canonical project"),
+                );
                 let req = AssistantSetupRequest {
                     assistant: "pi".to_string(),
                     scope: scope.to_string(),
@@ -2344,7 +2370,7 @@ args = ["-y", "other-mcp"]
                     "pi must not emit MCP config previews"
                 );
                 let expected_skills = if scope == "project" {
-                    project.path().join(".agents").join("skills")
+                    expected_project.join(".agents").join("skills")
                 } else {
                     home.path().join(".agents").join("skills")
                 };
@@ -2377,6 +2403,9 @@ args = ["-y", "other-mcp"]
             {
                 let project = create_temp_dir();
                 let home = create_temp_dir();
+                let expected_project = strip_windows_verbatim_prefix(
+                    std::fs::canonicalize(project.path()).expect("canonical project"),
+                );
                 let req = AssistantSetupRequest {
                     assistant: "grok".to_string(),
                     scope: scope.to_string(),
@@ -2392,12 +2421,12 @@ args = ["-y", "other-mcp"]
                     preview_setup_with_home(&req, Some(home.path())).expect("grok preview");
                 assert_eq!(preview.files.len(), 1);
                 let expected_config = if scope == "project" {
-                    project.path().join(".grok").join("config.toml")
+                    expected_project.join(".grok").join("config.toml")
                 } else {
                     home.path().join(".grok").join("config.toml")
                 };
                 let expected_skills = if scope == "project" {
-                    project.path().join(".agents").join("skills")
+                    expected_project.join(".agents").join("skills")
                 } else {
                     home.path().join(".agents").join("skills")
                 };

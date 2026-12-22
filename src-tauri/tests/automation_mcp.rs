@@ -529,6 +529,12 @@ async fn real_mcp_request_cancellation_reaches_only_the_selected_workspace_job()
         .expect("configure bridge listener");
     let port = listener.local_addr().expect("read bridge address").port();
     let instance_id = "0123456789abcdef0123456789abcdef";
+    #[cfg(target_os = "windows")]
+    let bridge_directory = app_data.join("com.sciencebatch.editor").join("workspace-bridge");
+    #[cfg(target_os = "macos")]
+    let bridge_directory =
+        app_data.join("Library/Application Support/com.sciencebatch.editor/workspace-bridge");
+    #[cfg(all(unix, not(target_os = "macos")))]
     let bridge_directory = app_data.join("com.sciencebatch.editor/workspace-bridge");
     fs::create_dir_all(&bridge_directory).expect("create private bridge registry directory");
     #[cfg(unix)]
@@ -596,8 +602,14 @@ async fn real_mcp_request_cancellation_reaches_only_the_selected_workspace_job()
         .arg("mcp")
         .arg("serve")
         .arg("--root")
-        .arg(&project)
-        .env("XDG_DATA_HOME", &app_data)
+        .arg(&project);
+    #[cfg(target_os = "windows")]
+    command.env("LOCALAPPDATA", &app_data);
+    #[cfg(target_os = "macos")]
+    command.env("HOME", &app_data);
+    #[cfg(all(unix, not(target_os = "macos")))]
+    command.env("XDG_DATA_HOME", &app_data);
+    command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
